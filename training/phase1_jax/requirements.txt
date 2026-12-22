@@ -1,0 +1,5 @@
+# Python 3.10 - 3.13. GPU: "jax[cuda12]==0.6.2" instead of jax.
+jax==0.6.2
+jaxlib==0.6.2
+numpy>=1.26,<2.3
+scipy>=1.14

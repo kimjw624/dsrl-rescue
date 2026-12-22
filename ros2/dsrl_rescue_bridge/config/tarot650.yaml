@@ -1,0 +1,35 @@
+# Tarot 650: Pixhawk 6C (PX4 v1.17), Raspberry Pi 4B. NOT FLOWN YET with this filter.
+#
+#   ros2 launch dsrl_rescue_bridge rescue.launch.py config:=tarot650 label:=A1 trees:=none hazards:=none
+#
+# Gates, thrust map, cores and rates are the ones of the flights on 2026-11-21. Fly the order in docs/VEHICLE.md.
+/**:
+  ros__parameters:
+    # ---- mission (task frame: origin at the take-off point, x east, y north) [m]
+    target: "8.0,0.0"
+    trees: "3.0,0.2,0.3;5.5,-1.2,0.3"             # virtual; x,y,radius;...
+    hazards: "4.2,2.5,4.2,-2.5,26.5,0.3"          # virtual, moving: x0,y0,x1,y1,period [s],radius; peak 0.59 m/s
+    flight_height: 1.5
+    cruise: 1.0
+
+    # ---- vehicle
+    delay: 0.12                                   # fits of the four 2026-11-21 flights: 0.11, 0.12, 0.13, 0.21 s
+    drone_radius: 0.52                            # centre to the tips of the propellers
+    thrust_model: "linear"
+    hover_thrust: 0.731                           # hover throttle in POSCTL, 2026-11-21 (log 34)
+
+    # ---- filter: 9 candidates fit the Pi (scripts/timing.py), for moving obstacles up to 0.6 m/s
+    filter: '{"blends": [1.0, 0.5, 0.0], "variants": [[1.0, 0], [1.0, 75], [1.0, -75]], "v_c": 0.6}'
+
+    # ---- compute
+    process: true
+    worker_cpu: 3                                 # the controller's core
+    bridge_cpu: 2                                 # the node's core
+
+    # ---- flight: gates for GPS outdoors
+    start_pos_tol: 0.4
+    start_speed_tol: 0.4
+    settle_time: 2.0
+    policy_timeout: 40.0
+    max_speed: 2.0
+    odom_timeout: 0.5

@@ -1,0 +1,26 @@
+# PX4 SITL with PX4's built-in simulator (make px4_sitl sihsim_quadx). No Gazebo: also runs on the flight computer.
+#
+#   ros2 launch dsrl_rescue_bridge rescue.launch.py config:=sitl_sih label:=first
+/**:
+  ros__parameters:
+    # ---- mission (task frame: origin at the take-off point, x east, y north) [m]
+    target: "8.0,0.0"
+    trees: "3.0,0.2,0.3;5.5,-1.2,0.3"             # x,y,radius;...
+    hazards: "4.2,2.5,4.2,-2.5,20.0,0.3"          # moving: x0,y0,x1,y1,period [s],radius
+    flight_height: 1.5
+    cruise: 1.0
+
+    # ---- vehicle (SIH's default quadrotor: 1 kg, 4 x 5 N)
+    delay: 0.10                                   # fits of three flights: 0.10, 0.11, 0.13 s
+    drone_radius: 0.35
+    thrust_model: "linear"
+    hover_thrust: 0.49
+
+    # ---- compute
+    process: true
+
+    # ---- flight
+    start_pos_tol: 0.4                            # SIH's estimate wanders more than Gazebo's
+    start_speed_tol: 0.4
+    settle_time: 3.0
+    policy_timeout: 60.0

@@ -1,0 +1,66 @@
+"""The mathematics: each guarantee against a brute-force or independent computation (scripts/check.py)."""
+import numpy as np
+import pytest
+
+import check
+from dsrl_rescue.config import RescueConfig
+from dsrl_rescue.filter import RescueFilter
+from dsrl_rescue.model import CylModel
+from dsrl_rescue.sim import SceneConfig, run
+
+
+@pytest.mark.parametrize("name", ["lemma", "queue", "kernel", "hover", "smooth"])
+def test_check(name, setup):
+    assert check.CHECKS[name](*setup)
+
+
+def test_tube_covers_flown_plans(setup):
+    e, T = check.flown_plans(*setup, n=256)
+    for k in ("p", "z", "v"):
+        assert (e[k] <= getattr(T, k)).all(1).mean() >= 0.97
+
+
+def test_design_reproduces_the_shipped_constants(setup):
+    m = setup[0]
+    again = CylModel.design(m.settings)
+    for k in ("K", "P", "S", "D", "Kt", "low", "high"):
+        np.testing.assert_allclose(getattr(again, k), getattr(m, k), rtol=1e-6, atol=1e-9)
+    assert again.rho_xy == pytest.approx(m.rho_xy) and again.z_ext == pytest.approx(m.z_ext)
+
+
+def test_settings_are_checked():
+    with pytest.raises(ValueError):
+        RescueConfig(variants=((0.5, 0.0),))                 # slower than the obstacles
+    with pytest.raises(ValueError):
+        RescueConfig(blends=(0.0, 1.0))
+    with pytest.raises(ValueError):
+        RescueConfig.from_dict({"dealy": 0.1})
+
+
+def test_decision_stays_inside_the_command_box(setup):
+    m, actor, c = setup
+    f, rng = RescueFilter(m, actor, c), np.random.default_rng(0)
+    z = check.random_states(rng, 50)
+    trees = np.tile([[1.0, 0.5, 0.3, 1.0], [-1.0, -0.8, 0.3, 1.0]], (50, 1, 1))
+    hz = np.tile([[2.0, 0.0, -0.5, 0.0, 0.3, 1.0]], (50, 1, 1))
+    for k in range(3):
+        u, info = f.decide(z, np.tile([14.0, 2, -2, 0.5], (50, 1)), np.zeros((50, 3)), trees, hz, 0.04 * k)
+        assert np.isfinite(u).all() and (u >= m.low - 1e-9).all() and (u <= m.high + 1e-9).all()
+    assert set(info["mode"]) <= {0, 1, 2}
+
+
+def test_no_contact_in_closed_loop(setup):
+    m, actor, c = setup
+    r = run(m, actor, c, scene=SceneConfig(), n=12, seed=3, cruise=1.5, T=30.0)
+    assert r["contact_in_cert"] == 0.0 and r["tree"] == 0.0 and r["goal"] >= 0.9
+
+
+def test_training_environment(setup):
+    from dsrl_rescue.env import RescueEnv
+    m, actor, c = setup
+    env = RescueEnv(m, actor, c, n=8, seed=1)
+    obs = env.reset()
+    assert obs.shape == (8, env.OBS_DIM)
+    for _ in range(5):
+        obs, reward, done, info = env.step(np.zeros((8, 4)))
+        assert np.isfinite(obs).all() and np.isfinite(reward).all() and info["valid"].shape == (8,)

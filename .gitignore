@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.nbi
+*.nbc
+*.egg-info/
+.pytest_cache/
+.venv/
+/runs/
+training/phase1_jax/runs/
+.DS_Store

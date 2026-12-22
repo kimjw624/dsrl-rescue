@@ -1,0 +1,113 @@
+# Flight computer and vehicle
+
+Written for the Tarot 650 with a Pixhawk 6C (PX4 v1.17) and a Raspberry Pi 4B (`config/tarot650.yaml`). Another
+computer or vehicle: the same steps, with a copy of that YAML.
+
+**This filter has not flown on a vehicle yet.** Each step below has a result to check before the next one.
+
+## 1. Install on the flight computer
+
+```bash
+cd ~ && unzip dsrl-rescue.zip && cd dsrl-rescue          # or git clone
+source /opt/ros/$ROS_DISTRO/setup.bash
+install/setup.sh --ws ~/ros2_px4_ws --px4 1.17
+```
+
+Works on x86_64 and aarch64 with Python 3.10 or newer (Ubuntu 22.04 with Humble, 24.04 with Jazzy, so also a Jetson).
+Next to PS2-RL and `ps2rl_px4_bridge` in the same workspace it causes no conflict: all names are different.
+
+## 2. Is the computer fast enough?
+
+Nothing else running:
+
+```bash
+python3 scripts/timing.py --cpu 3
+```
+
+It ends with the largest filter setting that fits half of the 40 ms period, as a line for the YAML. `tarot650.yaml` uses
+9 candidates; the estimate for a Pi 4B is 13 ms per step with 9 and 27 ms with 30 (scaled from the controller flown on
+2026-11-21). With fewer than 15 candidates keep `v_c` at 0.6: the escapes are then only 1 m/s fast.
+
+Then the whole chain without a vehicle, in two terminals:
+
+```bash
+ros2 run dsrl_rescue_bridge fake_px4 --config tarot650
+ros2 launch dsrl_rescue_bridge rescue.launch.py config:=tarot650 label:=bench
+```
+
+Check: `whole step ... max` below 40 ms, control steps within 1 % of the expected number, lost 0 %.
+
+## 3. The YAML of your vehicle
+
+| Setting | How to get it |
+|---|---|
+| `hover_thrust` | hover in Position mode, read the throttle from the log (`vehicle_thrust_setpoint`, or `hover_thrust_estimate`) |
+| `thrust_model: quadratic` | better above hover: `ros2 launch dsrl_rescue_bridge thrust_calib.launch.py`, 15 m of free height |
+| `drone_radius` | centre to the tip of a propeller |
+| `delay` | 0.12 to start with; step 6 measures it |
+| `worker_cpu`, `bridge_cpu` | two cores that nothing else uses, or -1 |
+
+If the vehicle cannot deliver 1.5 g or 2 rad/s, retrain the hover policy for a smaller box: [training](../training/README.md).
+
+## 4. PX4 parameters
+
+| Parameter | Value | Why |
+|---|---|---|
+| `UXRCE_DDS_CFG` | the port of the computer, e.g. TELEM 2 | the link; baud rate 921600 (`SER_TEL2_BAUD`) |
+| `COM_RC_OVERRIDE` | 3 | the sticks take over in offboard mode too. **PX4's default, 1, does not do that** |
+| `COM_OF_LOSS_T` | 1 s (default) | offboard counts as lost after this |
+| `COM_OBL_RC_ACT` | 0 (default) | then: Position mode |
+| `GF_ACTION`, `GF_MAX_HOR_DIST`, `GF_MAX_VER_DIST` | your field | a fence PX4 itself enforces |
+
+Also: a mode switch to Position and a kill switch on the remote, both tried on the ground.
+
+## 5. Start
+
+```bash
+MicroXRCEAgent serial --dev /dev/serial0 -b 921600                                   # terminal 1
+tmux new -s flight                                                                  # terminal 2: survives a lost ssh
+ros2 launch dsrl_rescue_bridge rescue.launch.py config:=tarot650 label:=A0
+```
+
+The node takes off by itself. The vehicle must stand still and disarmed when it starts; the take-off point becomes the
+origin, x points **east**. Space for the mission in the YAML: 10 m east, 3 m to each side.
+
+Ways to stop, from soft to hard: sticks or the mode switch (the node sees it, ends and sends nothing more), Ctrl-C (PX4
+falls back to `COM_OBL_RC_ACT` after a second), kill switch. By itself the node stops the controller, hovers and
+lands on arrival, on contact with a virtual obstacle, tilt over 35°, speed over 2 m/s, height under 0.3 m or odometry older than 0.5 s.
+
+## 6. Order of flights
+
+| | Command after `... config:=tarot650` | Check before going on |
+|---|---|---|
+| A0 | `trees:=none hazards:=none target:="3,0" policy_timeout:=10`, **propellers off** | arms, the motors spin up; after about 10 s PX4 disarms by itself (`COM_DISARM_PRFLT`) and the node ends with `lost arming` |
+| A1 | `trees:=none hazards:=none target:="5,0" cruise:=0.5` | smooth flight; tilt under 10° |
+| A2 | the same with `cruise:=1.0` | then calibrate, below |
+| B1 | `hazards:=none trees:="3,0.2,0.3" target:="6,0"` | goes round; tree clearance above 0.2 m; lost 0 % |
+| B2 | `hazards:=none` | both trees |
+| C1 | nothing: the full YAML | the moving obstacle; lost 0 % |
+
+After A2:
+
+```bash
+python3 scripts/calibrate.py --config tarot650 ~/dsrl_rescue_flights/*A1*/flight.csv ~/dsrl_rescue_flights/*A2*/flight.csv
+```
+
+Copy the two lines it prints into the YAML. If the residual push is far above 0.3 m/s², it was too windy or the
+thrust map is off; fix that first. Then rehearse the next flight with the new YAML at your desk, with other winds and delays:
+
+```bash
+python3 scripts/rehearse.py --config tarot650 --sweep
+```
+
+## 7. After each flight
+
+`python3 scripts/plot_flight.py --latest ~/dsrl_rescue_flights`, and keep the PX4 log (`.ulg`) with the folder.
+
+| You see | Likely cause |
+|---|---|
+| oscillation, `delay` far from the measured response | set `delay` |
+| drifts while hovering near a tree, large push estimate | thrust map or wind |
+| `lost` above 0 % | obstacle faster than `v_c`, or not enough room between the trees |
+| stops in front of a gap | the gap between two trees must be about 1.1 m wider than the drone: 1.8 m for a radius of 0.35 m, 2.2 m for 0.52 m |
+| fewer steps than expected | computer too slow: step 2 |

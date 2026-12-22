@@ -1,0 +1,32 @@
+# PX4 SITL, Gazebo x500 (make px4_sitl gz_x500). Laptop.
+#
+#   ros2 launch dsrl_rescue_bridge rescue.launch.py config:=sitl_x500 label:=first
+#
+# Every setting, with its meaning and default: dsrl_rescue/deploy/settings.py, and dsrl_rescue/config.py for the filter.
+# Only what differs from a default, or is often changed, stands here.
+/**:
+  ros__parameters:
+    # ---- mission (task frame: origin at the take-off point, x east, y north) [m]
+    target: "8.0,0.0"
+    trees: "3.0,0.2,0.3;5.5,-1.2,0.3"             # x,y,radius;...
+    hazards: "4.2,2.5,4.2,-2.5,20.0,0.3"          # moving: x0,y0,x1,y1,period [s],radius; peak 0.79 m/s here
+    flight_height: 1.5
+    cruise: 1.0                                   # [m/s]
+
+    # ---- vehicle
+    delay: 0.08                                   # command -> body-rate response [s]; check with scripts/calibrate.py
+    drone_radius: 0.35
+    thrust_model: "quadratic"                     # thrust_calib.launch.py on the stock x500, PX4 v1.16
+    thrust_k2: 11.984264
+    thrust_k1: 4.192453
+    thrust_k0: 0.397821
+
+    # ---- filter
+    filter: ""                                    # JSON, e.g. '{"v_c": 0.6, "tilt_max_deg": 12}'
+
+    # ---- compute
+    process: true                                 # the controller in its own process
+
+    # ---- flight
+    settle_time: 8.0                              # hold before the hand-over [s]
+    policy_timeout: 60.0
