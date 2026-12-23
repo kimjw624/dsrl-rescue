@@ -135,6 +135,7 @@ class TrueVehicle:
     push: float = 0.5                # constant push [m/s^2], random direction
     gust: float = 0.15               # sinusoidal part
     gust_hz: tuple = (0.05, 0.2)
+    noise: float = 1.0               # factor on the errors of the state estimate (PlantConfig.noise_*)
 
 
 def make_scenes(s: SceneConfig, n: int, seed: int):
@@ -207,12 +208,15 @@ class Hazards:
 
 
 def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVehicle(), n=64, seed=0, cruise=1.0,
-        T=40.0, use_d=True, use_delay=True, task=None, log=False, filt_cls=RescueFilter) -> dict:
-    """use_d / use_delay switch the observer and the predictor off (ablation)."""
+        T=40.0, use_d=True, use_delay=True, task=None, log=False, filt_cls=RescueFilter, truth=None) -> dict:
+    """use_d / use_delay switch the observer and the predictor off (ablation). truth: how the moving obstacles really
+    behave (v_c, a_c, hazard_latency, hazard_err), if not as the filter's settings `c` assume."""
+    truth = truth or c
     ep, rng = make_scenes(scene, n, seed)
-    hz = Hazards(scene, c, n, cruise, rng)
+    hz = Hazards(scene, truth, n, cruise, rng)
     pc = PlantConfig(delay_max=max(veh.dead_steps, 1), tau_rate=(veh.lag,) * 2, tau_thrust=(veh.lag,) * 2,
-                     thrust_gain=(0.96, 1.04), rate_gain=(0.97, 1.03), gust=veh.gust, gust_freq=veh.gust_hz)
+                     thrust_gain=(0.96, 1.04), rate_gain=(0.97, 1.03), gust=veh.gust, gust_freq=veh.gust_hz,
+                     noise_p=0.02 * veh.noise, noise_v=0.03 * veh.noise, noise_att=0.01 * veh.noise)
     P = Plant(m, pc, ep.x0, seed + 11)
     P.delay[:] = veh.dead_steps
     th = rng.uniform(-np.pi, np.pi, n)
@@ -223,12 +227,13 @@ def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVeh
     u = np.tile([m.gravity, 0, 0, 0.0], (n, 1))
     q = CommandQueue(u, cc.delay)
     ob = DelayAwareObserver(m, c.obs_gain, c.d_hat_max)
-    lat = int(round(c.hazard_latency / m.dt))
+    lat = int(round(truth.hazard_latency / m.dt))
     hist = [hz.rows()] * (lat + 1)
     active = np.ones(n, bool)
     out = {k: np.zeros(n, bool) for k in ("goal", "tree", "hazard", "floor")}
     clear = {k: np.full(n, 9.0) for k in ("tree", "hazard")}
     t_goal = np.full(n, np.nan); modes = np.zeros((n, 3)); ends = np.zeros((n, 3)); dl = np.zeros(n); lp = None
+    share = np.zeros(n); dw = np.zeros(n); up = u
     tilt = np.zeros(n); ms = []; rec = []; t_exp = np.full(n, -np.inf); covered = np.zeros(n, bool)
     for k in range(int(T / m.dt)):
         t = k * m.dt
@@ -244,6 +249,7 @@ def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVeh
             if lp is not None:
                 dl += np.abs(info["lam"] - lp) * active
             lp = info["lam"]; ms.append(info["decide_ms"])
+            share += lp * active; dw += np.abs(u[:, 1:] - up[:, 1:]).sum(1) * active; up = u
             t_exp = info["t_exp"]
             if log:
                 rec.append({"t": t, "x": P.x.copy(), "z": z, "d": d.copy(), "hz": hz.rows(), "u": u.copy(), **info})
@@ -274,7 +280,10 @@ def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVeh
          "tilt_max": float(tilt.max()), "dlam_per_s": float((dl / tt).mean()), "decide_ms_med": float(np.median(ms)),
          **{f"mode_{k}": float(modes[:, i].sum() / modes.sum()) for i, k in enumerate(MODES)},
          "per_episode": {"goal": out["goal"].tolist(), "tree": clear["tree"].tolist(), "hazard": clear["hazard"].tolist(),
-                         "lost_steps": modes[:, 2].tolist()}}
+                         "lost_steps": modes[:, 2].tolist(), "hit_tree": out["tree"].tolist(), "hit_hazard": out["hazard"].tolist(),
+                         "hit_floor": out["floor"].tolist(), "in_cert": covered.tolist(), "t": tt.tolist(), "tilt": tilt.tolist(),
+                         "steps": modes.sum(1).tolist(), "share": (share / modes.sum(1)).tolist(),
+                         "dlam_per_s": (dl / tt).tolist(), "drate_per_s": (dw / tt).tolist()}}
     r["timeout"] = 1.0 - r["goal"] - r["tree"] - r["hazard"] - r["floor"]
     if log:
         r["log"] = rec; r["scene"] = ep

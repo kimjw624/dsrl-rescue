@@ -27,6 +27,7 @@ python3 scripts/rehearse.py --config sitl_x500 --out /tmp/r1 && python3 scripts/
 |---|---|
 | PX4 SITL, Gazebo x500 or PX4's built-in simulator | [docs/SITL.md](docs/SITL.md) |
 | Raspberry Pi or another flight computer, then the vehicle | [docs/VEHICLE.md](docs/VEHICLE.md) |
+| Evaluate it formally in simulation, no training needed | [docs/EVALUATION.md](docs/EVALUATION.md) |
 | Retrain the hover policy, train a task policy | [training/README.md](training/README.md) |
 
 ## What is where
@@ -36,7 +37,7 @@ python3 scripts/rehearse.py --config sitl_x500 --out /tmp/r1 && python3 scripts/
 | `dsrl_rescue/` | the filter: `config` settings, `delay` queue + observer + predictor, `tube`, `kernel` compiled certificate, `filter` decision and stored plan, `model` vehicle + hover set + learned hover policy, `nominal` task policy, `sim` and `env` closed-loop simulation |
 | `dsrl_rescue/deploy/` | around it, without ROS: `settings` of a flight, `runtime` the controller, `worker` the same in its own process, `flight` the flight logic, `frames`, `thrust`, `vehicle_sim` a stand-in vehicle |
 | `ros2/dsrl_rescue_bridge/` | the ROS 2 node, launch files, one YAML per vehicle, `fake_px4` and `fake_tracker` for tests, thrust calibration |
-| `scripts/` | `rehearse` a mission offline, `check`, `timing` on this computer, `calibrate` from a flight, `plot_flight`, `sitl.sh`, `study` |
+| `scripts/` | `rehearse` a mission offline, `check`, `timing` on this computer, `calibrate` from a flight, `plot_flight`, `sitl.sh`, `evaluate` with baselines and statistics, `study` its small predecessor |
 | `tests/` | `python3 -m pytest` (2 min) |
 | `training/` | Phase I in JAX. Not needed to fly |
 
