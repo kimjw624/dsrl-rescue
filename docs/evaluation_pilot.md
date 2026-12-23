@@ -23,8 +23,8 @@ Same missions for every controller. In brackets: exact 95 % interval. p: exact M
 
 | controller | smallest clearance, tree [m] | 5 % quantile | moving [m] | 5 % quantile | largest tilt [deg] | task share [%] | share changes [1/s] | rate command changes [rad/s per s] |
 |---|---|---|---|---|---|---|---|---|
-| no filter | -0.04 | -0.03 | – | – | 14.9 | 100 | 0.00 | 2.7 |
-| no filter, task steers round trees | -0.02 | 0.03 | – | – | 19.0 | 100 | 0.00 | 6.1 |
+| no filter | -0.04 | -0.03 | – | – | 14.9 | 100 | 0.00 | 4.9 |
+| no filter, task steers round trees | -0.02 | 0.03 | – | – | 19.0 | 100 | 0.00 | 6.3 |
 | one hover backup, switch | 0.07 | 0.52 | – | – | 14.9 | 9 | 1.21 | 5.9 |
 | one hover backup, switch, task steers round trees | 0.58 | 0.59 | – | – | 18.8 | 75 | 2.09 | 8.2 |
 | six escapes, switch, no blending | 0.16 | 0.17 | – | – | 14.9 | 81 | 4.21 | 15.1 |
@@ -45,10 +45,10 @@ Same missions for every controller. In brackets: exact 95 % interval. p: exact M
 
 | controller | smallest clearance, tree [m] | 5 % quantile | moving [m] | 5 % quantile | largest tilt [deg] | task share [%] | share changes [1/s] | rate command changes [rad/s per s] |
 |---|---|---|---|---|---|---|---|---|
-| no filter | -0.03 | -0.02 | -0.04 | -0.04 | 14.8 | 100 | 0.00 | 1.8 |
-| no filter, task steers round trees | -0.00 | 0.48 | -0.04 | -0.04 | 17.8 | 100 | 0.00 | 2.5 |
-| one hover backup, switch | 0.54 | 0.55 | -0.01 | 0.88 | 14.8 | 24 | 2.12 | 7.2 |
-| one hover backup, switch, task steers round trees | 0.59 | 0.63 | -0.01 | 0.69 | 14.8 | 58 | 3.29 | 9.3 |
+| no filter | -0.03 | -0.02 | -0.04 | -0.04 | 14.8 | 100 | 0.00 | 5.1 |
+| no filter, task steers round trees | -0.00 | 0.48 | -0.04 | -0.04 | 17.8 | 100 | 0.00 | 5.4 |
+| one hover backup, switch | 0.54 | 0.55 | -0.01 | 0.88 | 14.8 | 24 | 2.13 | 7.3 |
+| one hover backup, switch, task steers round trees | 0.59 | 0.63 | -0.01 | 0.69 | 14.8 | 58 | 3.30 | 9.4 |
 | six escapes, switch, no blending | 0.16 | 0.17 | 0.24 | 0.28 | 16.7 | 75 | 5.99 | 21.1 |
 | **the framework** | 0.32 | 0.37 | 0.42 | 0.64 | 14.8 | 60 | 1.25 | 8.4 |
 | the framework, task steers round trees | 0.60 | 0.70 | 0.41 | 0.50 | 15.4 | 69 | 1.25 | 8.2 |
@@ -67,13 +67,13 @@ Same missions for every controller. In brackets: exact 95 % interval. p: exact M
 
 | controller | smallest clearance, tree [m] | 5 % quantile | moving [m] | 5 % quantile | largest tilt [deg] | task share [%] | share changes [1/s] | rate command changes [rad/s per s] |
 |---|---|---|---|---|---|---|---|---|
-| no filter | -0.04 | -0.02 | -0.05 | -0.04 | 14.8 | 100 | 0.00 | 2.8 |
-| no filter, task steers round trees | -0.00 | 0.48 | -0.05 | -0.04 | 17.1 | 100 | 0.00 | 3.5 |
-| one hover backup, switch | 0.58 | 0.63 | -0.02 | -0.02 | 14.8 | 26 | 0.44 | 3.8 |
-| one hover backup, switch, task steers round trees | 0.67 | 0.74 | -0.02 | -0.02 | 14.8 | 29 | 0.37 | 3.5 |
-| six escapes, switch, no blending | 0.14 | 0.17 | -0.01 | 0.20 | 15.4 | 70 | 5.01 | 18.7 |
-| **the framework** | 0.43 | 0.46 | -0.01 | -0.00 | 14.8 | 54 | 1.30 | 8.5 |
-| the framework, task steers round trees | 0.57 | 0.67 | -0.01 | 0.12 | 14.8 | 65 | 1.10 | 8.0 |
+| no filter | -0.04 | -0.02 | -0.05 | -0.04 | 14.8 | 100 | 0.00 | 5.0 |
+| no filter, task steers round trees | -0.00 | 0.48 | -0.05 | -0.04 | 17.1 | 100 | 0.00 | 5.4 |
+| one hover backup, switch | 0.58 | 0.63 | -0.02 | -0.02 | 14.8 | 26 | 0.65 | 5.6 |
+| one hover backup, switch, task steers round trees | 0.67 | 0.74 | -0.02 | -0.02 | 14.8 | 29 | 0.60 | 5.7 |
+| six escapes, switch, no blending | 0.14 | 0.17 | -0.01 | 0.20 | 15.4 | 70 | 5.02 | 18.9 |
+| **the framework** | 0.43 | 0.46 | -0.01 | -0.00 | 14.8 | 54 | 1.36 | 9.0 |
+| the framework, task steers round trees | 0.57 | 0.67 | -0.01 | 0.12 | 14.8 | 65 | 1.13 | 8.3 |
 
 ## 3. What each part brings
 
@@ -113,11 +113,11 @@ Dense trees and crossing obstacles, 2 m/s. Slow vehicle: delay 0.17 s, push 0.6 
 | controller | smallest clearance, tree [m] | 5 % quantile | moving [m] | 5 % quantile | largest tilt [deg] | task share [%] | share changes [1/s] | rate command changes [rad/s per s] |
 |---|---|---|---|---|---|---|---|---|
 | **the framework** | 0.29 | 0.32 | 0.39 | 0.74 | 18.5 | 49 | 2.35 | 12.5 |
-| without predictor | -0.03 | 0.03 | 0.06 | 0.45 | 67.2 | 39 | 0.21 | 1.8 |
-| without observer | -0.01 | -0.01 | -0.00 | 0.14 | 21.3 | 69 | 0.51 | 4.9 |
+| without predictor | -0.03 | 0.03 | 0.06 | 0.45 | 67.2 | 39 | 0.95 | 8.1 |
+| without observer | -0.01 | -0.01 | -0.00 | 0.14 | 21.3 | 69 | 0.74 | 7.0 |
 | hazards not aged by the delay | 0.28 | 0.32 | 0.09 | 0.45 | 18.5 | 49 | 2.29 | 12.3 |
 | fixed 0.10 m instead of the tube | 0.21 | 0.25 | 0.25 | 0.51 | 18.5 | 51 | 1.78 | 10.4 |
-| without all three | -0.06 | -0.02 | -0.03 | 0.33 | 63.0 | 42 | 0.28 | 2.0 |
+| without all three | -0.06 | -0.02 | -0.03 | 0.33 | 63.0 | 42 | 0.99 | 7.5 |
 
 ## 4. Beyond the assumptions
 

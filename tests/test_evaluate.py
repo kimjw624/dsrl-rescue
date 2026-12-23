@@ -26,4 +26,6 @@ def test_unfiltered_batch_and_report(tmp_path):
     ev.batch((c, 1000, str(f)))
     e = json.loads(f.read_text())["per_episode"]
     assert np.mean(e["hit_tree"]) + np.mean(e["hit_hazard"]) > 0.5 and not any(e["in_cert"])
+    hit = np.array(e["hit_tree"]) | np.array(e["hit_hazard"])
+    assert np.all(np.abs(np.array(e["t"]) - np.array(e["steps"]) * ev.STEP)[hit] <= ev.STEP)      # the time of the contact
     assert "no filter" in ev.report(tmp_path) and len((tmp_path / "missions.csv").read_text().splitlines()) == ev.BATCH + 1

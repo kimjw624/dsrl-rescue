@@ -232,7 +232,7 @@ def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVeh
     active = np.ones(n, bool)
     out = {k: np.zeros(n, bool) for k in ("goal", "tree", "hazard", "floor")}
     clear = {k: np.full(n, 9.0) for k in ("tree", "hazard")}
-    t_goal = np.full(n, np.nan); modes = np.zeros((n, 3)); ends = np.zeros((n, 3)); dl = np.zeros(n); lp = None
+    t_goal = np.full(n, np.nan); t_end = np.full(n, np.nan); modes = np.zeros((n, 3)); ends = np.zeros((n, 3)); dl = np.zeros(n); lp = None
     share = np.zeros(n); dw = np.zeros(n); up = u
     tilt = np.zeros(n); ms = []; rec = []; t_exp = np.full(n, -np.inf); covered = np.zeros(n, bool)
     for k in range(int(T / m.dt)):
@@ -268,12 +268,13 @@ def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVeh
             out[key] |= new
             if key in ("tree", "hazard", "floor"):
                 covered |= new & (t + m.dt <= t_exp)                 # a contact the certificate had excluded
+            t_end[new] = t + m.dt
             if key == "goal":
                 t_goal[new] = t + m.dt
             active &= ~new
         if not active.any():
             break
-    tt = np.where(np.isnan(t_goal), t, t_goal)
+    tt = np.where(np.isnan(t_end), t + m.dt, t_end)                  # goal, contact or time-out
     r = {"n": n, **{k: float(v.mean()) for k, v in out.items()}, "contact_in_cert": float(covered.mean()),
          "t_goal": float(np.nanmean(t_goal)) if out["goal"].any() else None,
          "clear_tree_min": float(clear["tree"].min()), "clear_hazard_min": float(clear["hazard"].min()),

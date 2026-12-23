@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np  # noqa: E402
 
 BATCH = 50
+STEP = 0.04                    # control period [s]
 SEED = 2000                    # first seed. 1000 was the pilot that shaped the claims in docs/EVALUATION.md
 # --- controllers. All use the same task ("fly straight at the target") unless `planner`, which steers round trees.
 # The switching filters fly the task command whenever it is certified, so the framework's fade is off for them.
@@ -158,6 +159,11 @@ def load(folder: Path) -> dict:
         L.sort(key=lambda d: d["seed"])
         E = {c: np.concatenate([np.asarray(d["per_episode"][c]) for d in L]) for c in L[0]["per_episode"]}
         E["seed"] = np.repeat([d["seed"] for d in L], BATCH); E["index"] = np.tile(np.arange(BATCH), len(L))
+        # batches made before 2026-12-23 15:30 hold the end of the whole batch as the time of a mission with a contact
+        t = np.where(E["hit_tree"] | E["hit_hazard"] | E["hit_floor"], np.minimum(E["t"], E["steps"] * STEP), E["t"])
+        for k2 in ("dlam_per_s", "drate_per_s"):
+            E[k2] = E[k2] * E["t"] / t
+        E["t"] = t
         E["contact"] = E["hit_tree"] | E["hit_hazard"] | E["hit_floor"]
         out[k] = (L[0]["case"], E)
     return out
