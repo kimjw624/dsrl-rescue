@@ -27,12 +27,11 @@ from dsrl_rescue.deploy.runtime import RescueRuntime  # noqa: E402
 from dsrl_rescue.deploy.settings import RuntimeConfig, pin  # noqa: E402
 from dsrl_rescue.model import step  # noqa: E402
 
-THREE = [[1.0, 0], [1.0, 75], [1.0, -75]]
 SETTINGS = {"30 candidates (default)": {},
             "18: 3 blends x 6 recoveries": {"blends": [1.0, 0.5, 0.0]},
-            "15: 5 blends x 3 recoveries": {"variants": THREE, "v_c": 0.6},
-            " 9: 3 x 3 (tarot650.yaml)": {"blends": [1.0, 0.5, 0.0], "variants": THREE, "v_c": 0.6},
-            " 6: 2 x 3": {"blends": [1.0, 0.0], "variants": THREE, "v_c": 0.6}}
+            "15: 5 blends x 3 of 6 in turn": {"per_step": 3},
+            " 9: 3 x 3 in turn (tarot650.yaml)": {"blends": [1.0, 0.5, 0.0], "per_step": 3},
+            " 6: 3 x 2 in turn": {"blends": [1.0, 0.5, 0.0], "per_step": 2}}
 
 
 class Silent:

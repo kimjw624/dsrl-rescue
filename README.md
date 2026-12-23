@@ -11,7 +11,8 @@ PX4 odometry ──> observer ──> predictor ──> 30 candidates: 5 blends 
                                              nothing certified? track the stored plan
 ```
 
-The method with all equations: [docs/method.pdf](docs/method.pdf).
+The method with all equations: [docs/method.pdf](docs/method.pdf). What the tuning of 2026-12-23 changed since, why,
+and what it brings: [docs/TUNING.md](docs/TUNING.md).
 
 ## Start
 
@@ -66,13 +67,16 @@ Not covered: air drag is not in the model. It is seen as a push and followed by 
 
 ## Tested so far
 
+The flights in PX4 SITL and the 3,328-mission study were made **before the tuning**. The tuned settings have flown in the
+closed-loop simulation and the offline rehearsals only: start with SITL again.
+
 | | |
 |---|---|
 | Gazebo x500, PX4 v1.16.2, ROS 2 Jazzy | 7 missions, all reached the target, certificate valid throughout, 0.41 m or more to every obstacle, up to 2 m/s |
 | PX4 v1.17.0's built-in simulator, Jazzy | 9 missions, all reached the target; certificate valid 99 to 100 % of the time; 0.21 m or more to the trees, 0.16 m to the moving obstacle (in a flight with `lost` steps) |
 | Stand-in PX4 over ROS 2 Jazzy and Humble | also with jumps of the time sync, a tracker, a killed and a frozen controller process |
 | Closed-loop study, 3,328 random missions | no contact while a certificate was valid, none with a tree, 39 with pairs of pursuers after it had expired (1 in 10 such missions) |
-| Raspberry Pi 4B, any aarch64 computer | **not yet**. Estimate for the Pi with 9 candidates: 13 ms per step of 40 |
+| Raspberry Pi 4B, any aarch64 computer | **not yet**. Estimate for the Pi with 9 candidates: 14 ms per step of 40 |
 | A vehicle | **not yet** |
 
 (Distances are what remains beyond the drone's own circle.)

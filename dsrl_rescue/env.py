@@ -11,6 +11,8 @@ gains are drawn per episode. Reward per control step:
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 
 from dsrl_rescue.config import RescueConfig
@@ -27,6 +29,7 @@ class RescueEnv:
 
     def __init__(self, m: CylModel, actor, c: RescueConfig, *, n=128, seed=0, cruise=1.5, T=25.0, residual=0.35,
                  behaviours=("cross", "wander", "pursue"), w=dict(p=1.0, t=0.01, a=0.01, f=0.05, bonus=10.0, penalty=20.0)):
+        c = replace(c, past_speed=cruise)
         self.m, self.c, self.n, self.cruise, self.T = m, c, n, cruise, T
         self.actor, self.seed, self.behaviours, self.w = actor, seed, behaviours, w
         self.residual = residual * m.scale
@@ -73,7 +76,7 @@ class RescueEnv:
         m, c, w = self.m, self.c, self.w
         a, valid = np.clip(a, -1.0, 1.0), self.active.copy()
         u_task = np.clip(self.nominal(self.z, self.ep.goal, self.ep.obst, self.d) + self.residual * a, m.low, m.high)
-        self.u, info = self.filter.decide(self.z, u_task, self.d, self.ep.obst, self.rows, self.k * m.dt)
+        self.u, info = self.filter.decide(self.z, u_task, self.d, self.ep.obst, self.rows, self.k * m.dt, self.ep.goal)
         self.q.push(self.k * m.dt, self.u)
         hit = np.zeros(self.n, bool); goal = hit.copy()
         for _ in range(c.hold):

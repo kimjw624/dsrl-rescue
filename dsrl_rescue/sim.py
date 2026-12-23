@@ -1,7 +1,7 @@
 """Closed-loop episodes of the rescue task: trees, moving obstacles, a target, delay, lag, noise and a push."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -221,7 +221,7 @@ def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVeh
     P.delay[:] = veh.dead_steps
     th = rng.uniform(-np.pi, np.pi, n)
     P.wind = veh.push * np.stack([np.cos(th), np.sin(th), 0 * th], 1)
-    cc = c if use_delay else RescueConfig.from_dict({**c.as_dict(), "delay": 0.0})
+    cc = replace(c, past_speed=cruise, delay=c.delay if use_delay else 0.0)
     f = filt_cls(m, actor, cc)
     task = task or Nominal(m, NominalConfig(cruise=cruise, search=False))
     u = np.tile([m.gravity, 0, 0, 0.0], (n, 1))
@@ -241,8 +241,11 @@ def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVeh
             x = P.estimate()
             d = ob.update(x, t, q).copy() if use_d else np.zeros((n, 3))
             z = predict(m, x, q, d, t)
-            rows = hz.measure(hist[0])
-            u, info = f.decide(z, task(z, ep.goal, ep.obst, d), d, ep.obst, rows, t)
+            rows = hz.measure(hist[0]); trees = ep.obst
+            if not active.all():                       # missions that are over: a hover in free air, which costs no time
+                over, trees = ~active, trees.copy()
+                z[over] = [0, 0, scene.z, 0, 0, 0, 1, 0, 0, 0]; d[over] = 0.0; trees[over] = 0.0; rows[over] = 0.0
+            u, info = f.decide(z, task(z, ep.goal, trees, d), d, trees, rows, t, ep.goal)
             q.push(t, u)
             modes[np.arange(n), info["mode"]] += active
             ends[np.arange(n), info["end"]] += active

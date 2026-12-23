@@ -93,7 +93,7 @@ def check_queue(m, actor, c):
 
 
 # ------------------------------------------------------------------------------- independent certificate (plain numpy)
-def reference(m, actor, f, z, lam, u_task, var, view, trees, hz, age, d, mu, h_end, a_e):
+def reference(m, actor, f, z, lam, u_task, var, view, trees, hz, age, d, mu, h_end, a_e, to):
     """One row of the certificate, written from the equations only (no shared code with kernel.py)."""
     c, T, H, M, norm = f.cfg, f.tube, f.H, f.M, np.linalg.norm
     trees, hz = trees[trees[:, 3] > 0.5], hz[hz[:, 5] > 0.5]
@@ -113,15 +113,18 @@ def reference(m, actor, f, z, lam, u_task, var, view, trees, hz, age, d, mu, h_e
         h, e = h_of(x, ag)
         inb = om.margins(m, x, f_trees, c.margin + c.fresh_margin, d)[1] >= 0
         u = om.lqr_action(m, x, None, d) if inb else actor(x[None], view[None], None, d[None])[0]
-        sig = np.clip((c.h_off - h) / (c.h_off - c.h_on), 0, 1)
+        sp, an, past = c.variants[var]; an = np.radians(an)
+        sig = 1.0 if past else np.clip((c.h_off - h) / (c.h_off - c.h_on), 0, 1)
         if sig <= 0:
             return u
-        sp, an = c.variants[var]; an = np.radians(an)
+        reach = c.past_push if past else c.push_dist
+        if past:
+            e, sp = to, min(sp, c.past_speed)
         w = np.array([np.cos(an) * e[0] - np.sin(an) * e[1], np.sin(an) * e[0] + np.cos(an) * e[1]])
         a = om.anchor(m, x, None, d)[:2]
         for k in trees:
             g = norm(a - k[:2]) - k[2] - m.rho_xy - m.r_drone
-            w = w + np.clip((c.push_dist - g) / c.push_dist, 0, 1) * (a - k[:2]) / norm(a - k[:2])
+            w = w + np.clip((reach - g) / reach, 0, 1) * (a - k[:2]) / norm(a - k[:2])
         v = np.r_[sp * w / max(norm(w), 1.0), 1.5 * max(m.z_floor + c.z_min_escape - x[2], 0.0)]
         F = c.k_vel * (v - x[3:6]) - d + [0, 0, m.gravity]
         F[:2] *= min(1.0, f.a_max / norm(F[:2]))
@@ -148,7 +151,7 @@ def reference(m, actor, f, z, lam, u_task, var, view, trees, hz, age, d, mu, h_e
         if i % H:
             continue
         r = om.rvec(x, d, m); a = om.anchor(m, x, r)
-        rd = m.rho_xy + m.r_drone + mu + T.hp
+        rd = m.rho_xy * (np.sqrt(r @ m.S @ r / m.c_B) if c.tight_hover else 1.0) + m.r_drone + mu + T.hp
         if (r @ m.S @ r <= m.c_B and a[2] - m.z_ext - m.z_floor - T.hz >= 0 and gap_t(a[:2]) >= rd
                 and all(gap_h(a[:2], age + j * m.dt) >= rd for j in range(i, M + 1))
                 and gap_h(a[:2], age + M * m.dt) - rd - stop(c.v_c) >= 0):
@@ -189,13 +192,14 @@ def compare_kernel(m, actor, c, n, seed):
     ut = np.c_[rng.uniform(8, 12, n), rng.uniform(-1, 1, (n, 3))]; var = rng.integers(0, len(c.variants), n)
     view = om.local_view(m, z, trees, c.obstacle_range); age = np.full(n, 0.17)
     mu = np.full(n, 0.05); he = np.full(n, 0.1); a_e = f.braking_credit(d)
+    to = rng.uniform(-1, 1, (n, 2)); to /= np.maximum(np.linalg.norm(to, axis=1, keepdims=True), 1.0)
     U = np.zeros((n, 4)); end = np.zeros(n, np.int64); ns = np.zeros(n, np.int64); sl = np.zeros(n); h = np.zeros(n)
-    K.certify(z, lam, ut, var, view, trees, hz, age, d, mu, he, a_e, c.a_evade_min, f.H, f.N, False, f.V, f.Q, f.L,
-              f.tube, U, end, ns, sl, h)
+    K.certify(z, lam, ut, var, view, trees, hz, age, d, mu, he, a_e, to, c.a_evade_min, f.H, f.N, False, f.V, f.Q,
+              f.L, f.tube, U, end, ns, sl, h)
     bad, du = 0, 0.0
     for i in range(n):
         u, e, s = reference(m, actor, f, z[i], lam[i], ut[i], var[i], view[i], trees[i], hz[i], age[i], d[i], mu[i],
-                            he[i], a_e[i])
+                            he[i], a_e[i], to[i])
         du = max(du, np.abs(u - U[i]).max())
         bad += (e != end[i]) or (e == 0 and s != ns[i])
     print(f"  {n} rows: {bad} different verdicts, first command within {du:.1e}; endings "
@@ -231,9 +235,9 @@ def flown_plans(m, actor, c, n=1024, seed=5, push=0.5, gust=0.15, dead=3, lag=0.
             if k < k0:
                 u = task(z, ep.goal, ep.obst, d)
             elif k == k0:
-                f.decide(z, task(z, ep.goal, ep.obst, d), d, ep.obst, hz.rows(), t)                # sets f.plan up
+                f.decide(z, task(z, ep.goal, ep.obst, d), d, ep.obst, hz.rows(), t, ep.goal)       # sets f.plan up
                 data = (z, om.local_view(m, z, ep.obst, c.obstacle_range), ep.obst, hz.rows(),
-                        np.full(n, c.hazard_latency + c.delay), d, f.braking_credit(d))
+                        np.full(n, c.hazard_latency + c.delay), d, f.braking_credit(d), f.towards(z, ep.goal, ep.obst))
                 u = f._rollouts(data, np.zeros((n, 4)), pick[:1], full=True)[0][:, 0]
                 for v in range(f.nv):
                     s = pick == (len(c.blends) - 1) * f.nv + v
@@ -265,15 +269,16 @@ def check_tube(m, actor, c):
 
 
 def check_hover(m, actor, c):
-    """Starts on the edge of the hover set. Without a push the level must not grow; with a push of size w_bar(0)
-    that always points away from the anchor, the distance must stay below rho_xy + the hover tube."""
+    """Starts on the edge of the hover set and of smaller ones (level s^2 c_B). Without a push the level must not grow;
+    with a push of size w_bar(0) that always points away from the anchor, the distance must stay below s rho_xy + the
+    hover tube."""
     T = build_tube(m, c); rng = np.random.default_rng(7); n, w = 4000, c.w_bar(0)
     e = rng.normal(size=(n, 9)); lw, Uw = np.linalg.eigh(m.P)
     e = np.sqrt(m.c_B) * (e / np.linalg.norm(e, axis=1, keepdims=True)) @ (Uw @ np.diag(lw ** -0.5) @ Uw.T)
-    x0 = np.zeros((n, 10)); x0[:, :6] = e[:, :6]; s = np.linalg.norm(e[:, 6:], axis=1) / 2
-    x0[:, 6] = np.sqrt(np.maximum(1 - s ** 2, 0)); x0[:, 7:] = e[:, 6:] / 2
-    a0, res = np.zeros(3), []
-    for push in (0.0, w):
+    a0, ok = np.zeros(3), True
+    for size, push in ((1.0, 0.0), (1.0, w), (0.5, 0.0), (0.5, w), (0.2, w), (0.0, w)):
+        x0 = np.zeros((n, 10)); x0[:, :6] = size * e[:, :6]; s = size * np.linalg.norm(e[:, 6:], axis=1) / 2
+        x0[:, 6] = np.sqrt(np.maximum(1 - s ** 2, 0)); x0[:, 7:] = size * e[:, 6:] / 2
         x, lev, dist = x0.copy(), 0.0, 0.0
         for k in range(600):
             if k % c.hold == 0:
@@ -281,10 +286,10 @@ def check_hover(m, actor, c):
             out = np.c_[x[:, :2] + 1.2 * x[:, 3:5], np.zeros(n)]
             x = om.step(m, x, u, push * out / (np.linalg.norm(out, axis=1, keepdims=True) + 1e-9))
             lev = max(lev, om.held_level(m, x, a0).max()); dist = max(dist, np.linalg.norm(x[:, :2], axis=1).max())
-        res.append((lev, dist))
-    print(f"  no push: highest level {res[0][0]:.2f} (c_B = {m.c_B:.0f}); push {w:.3f} m/s^2: farthest from the anchor "
-          f"{res[1][1]:.3f} m (allowed {m.rho_xy + T.hp:.3f})")
-    return res[0][0] <= 1.001 * m.c_B and res[1][1] <= m.rho_xy + T.hp
+        fine = dist <= size * m.rho_xy + (T.hp if push else 1e-3) and (push > 0 or lev <= 1.001 * size ** 2 * m.c_B); ok &= fine
+        print(f"  start at {size:.1f} of the set, push {push:.3f} m/s^2: highest level {lev:5.2f} (start {size ** 2 * m.c_B:5.2f}), farthest "
+              f"from the anchor {dist:.3f} m (allowed {size * m.rho_xy + (T.hp if push else 0):.3f}){'' if fine else '  FAILS'}")
+    return ok
 
 
 def check_smooth(m, actor, c, n=2000):
@@ -295,8 +300,8 @@ def check_smooth(m, actor, c, n=2000):
     z = random_states(rng, n, 1.0, 0.1); z[:, 0] = rng.uniform(1, 12, n); z[:, 1] = rng.uniform(-3, 3, n)
     hz[:, 0, :2] = z[:, :2] + rng.uniform(-3, 3, (n, 2)); d, none = np.zeros((n, 3)), np.zeros((n, 4))
     data = (z, om.local_view(m, z, ep.obst, c.obstacle_range), ep.obst, hz, np.full(n, c.hazard_latency + c.delay), d,
-            f.braking_credit(d))
-    f.decide(z, none + [m.gravity, 0, 0, 0], d, ep.obst, hz, 0.0)
+            f.braking_credit(d), f.towards(z, ep.goal, ep.obst))
+    f.decide(z, none + [m.gravity, 0, 0, 0], d, ep.obst, hz, 0.0, ep.goal)
     share = []
     for k in range(f.C - f.nv, f.C):
         U = f._rollouts(data, none, np.array([k]), full=True)[0][:, 0]
@@ -315,9 +320,9 @@ def check_timing(m, actor, c):
     hz = np.array([[[2.5, -2.0, 0, 0.6, 0.3, 1]]])
     for i in range(300):
         z = random_states(rng, 1, 0.8, 0.1)
-        _, info = f.decide(z, u, np.array([[0.3, 0.2, 0]]), trees, hz, 0.04 * i); ts.append((info["decide_ms"], info["kernel_ms"]))
+        _, info = f.decide(z, u, np.array([[0.3, 0.2, 0]]), trees, hz, 0.04 * i, np.array([[14.0, 0, 1.5]])); ts.append((info["decide_ms"], info["kernel_ms"]))
     a = np.array(ts[20:])
-    print(f"  {f.C} candidates, {c.horizon:g} s: decision median {np.median(a[:, 0]):.2f} ms, "
+    print(f"  {f.R} candidates, {c.horizon:g} s: decision median {np.median(a[:, 0]):.2f} ms, "
           f"p99 {np.quantile(a[:, 0], 0.99):.2f} ms (rollouts {np.median(a[:, 1]):.2f} ms)")
     return True
 

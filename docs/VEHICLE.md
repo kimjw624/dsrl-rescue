@@ -25,8 +25,9 @@ python3 scripts/timing.py --cpu 3
 ```
 
 It ends with the largest filter setting that fits half of the 40 ms period, as a line for the YAML. `tarot650.yaml` uses
-9 candidates; the estimate for a Pi 4B is 13 ms per step with 9 and 27 ms with 30 (scaled from the controller flown on
-2026-11-21). With fewer than 15 candidates keep `v_c` at 0.6: the escapes are then only 1 m/s fast.
+9 candidates per step; the estimate for a Pi 4B is 14 ms per step with 9 and 29 ms with 30 (scaled from the controller flown
+on 2026-11-21). The 9 are three blends with three of the six escapes, which take turns (`per_step`). Keep `v_c` at 0.6
+there: the escapes that lead away are only 1 m/s fast.
 
 Then the whole chain without a vehicle, in two terminals:
 
@@ -108,6 +109,6 @@ python3 scripts/rehearse.py --config tarot650 --sweep
 |---|---|
 | oscillation, `delay` far from the measured response | set `delay` |
 | drifts while hovering near a tree, large push estimate | thrust map or wind |
-| `lost` above 0 % | obstacle faster than `v_c`, or not enough room between the trees |
-| stops in front of a gap | the gap between two trees must be about 1.1 m wider than the drone: 1.8 m for a radius of 0.35 m, 2.2 m for 0.52 m |
+| `lost` above 0 % | obstacle faster than `v_c` (then raise it, [TUNING.md](TUNING.md)), or not enough room between the trees |
+| stops in front of a gap | the gap between two trees must be about 0.9 m wider than the drone: 1.6 m for a radius of 0.35 m, 1.9 m for 0.52 m (simulated at 1 m/s) |
 | fewer steps than expected | computer too slow: step 2 |

@@ -1,4 +1,5 @@
-<!-- Pilot of 2026-12-23: 50 missions per case, seed 1000, part of the cases only. It shaped the claims in EVALUATION.md, so it does not count as evidence for them. -->
+<!-- Pilot of 2026-12-23: 50 missions per case, seed 1000, part of the cases only. It shaped the claims in EVALUATION.md, so it does not count as evidence for them.
+     Flown before the tuning (docs/TUNING.md): "the framework" here is "the framework before the tuning" today. -->
 # Evaluation of the unified filter in simulation
 
 ## 1. The guarantee

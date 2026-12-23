@@ -35,6 +35,10 @@ ros2 launch dsrl_rescue_bridge rescue.launch.py config:=sitl_x500 label:=first  
 If PX4 says `Preflight Fail: No connection to the ground control station`, connect QGroundControl or type
 `param set NAV_DLL_ACT 0` in terminal 2. The script does that for the PX4 it starts.
 
+The six escapes include three that go past an obstacle (since 2026-12-23): the drone now goes round the trees at nearly
+cruise speed instead of stopping in front of them. `filter:=` with the first settings (`FIRST` in `scripts/evaluate.py`)
+flies the old behaviour for comparison.
+
 ## Read the result
 
 The node ends with a summary. The lines that matter:

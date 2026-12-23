@@ -18,8 +18,9 @@
     thrust_model: "linear"
     hover_thrust: 0.731                           # hover throttle in POSCTL, 2026-11-21 (log 34)
 
-    # ---- filter: 9 candidates fit the Pi (scripts/timing.py), for moving obstacles up to 0.6 m/s
-    filter: '{"blends": [1.0, 0.5, 0.0], "variants": [[1.0, 0], [1.0, 75], [1.0, -75]], "v_c": 0.6}'
+    # ---- filter: 9 candidates per step fit the Pi (scripts/timing.py): three blends with three of the six escapes, which
+    #      take turns. For moving obstacles up to 0.6 m/s. The last three escapes fly at the cruise speed at most.
+    filter: '{"blends": [1.0, 0.5, 0.0], "variants": [[1.0, 0], [1.0, 60], [1.0, -60], [2.0, 0, 1], [2.0, 25, 1], [2.0, -25, 1]], "per_step": 3, "v_c": 0.6}'
 
     # ---- compute
     process: true

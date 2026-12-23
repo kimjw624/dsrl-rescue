@@ -44,7 +44,7 @@ def test_decision_stays_inside_the_command_box(setup):
     trees = np.tile([[1.0, 0.5, 0.3, 1.0], [-1.0, -0.8, 0.3, 1.0]], (50, 1, 1))
     hz = np.tile([[2.0, 0.0, -0.5, 0.0, 0.3, 1.0]], (50, 1, 1))
     for k in range(3):
-        u, info = f.decide(z, np.tile([14.0, 2, -2, 0.5], (50, 1)), np.zeros((50, 3)), trees, hz, 0.04 * k)
+        u, info = f.decide(z, np.tile([14.0, 2, -2, 0.5], (50, 1)), np.zeros((50, 3)), trees, hz, 0.04 * k, np.tile([14.0, 0, 1.5], (50, 1)))
         assert np.isfinite(u).all() and (u >= m.low - 1e-9).all() and (u <= m.high + 1e-9).all()
     assert set(info["mode"]) <= {0, 1, 2}
 
@@ -64,3 +64,43 @@ def test_training_environment(setup):
     for _ in range(5):
         obs, reward, done, info = env.step(np.zeros((8, 4)))
         assert np.isfinite(obs).all() and np.isfinite(reward).all() and info["valid"].shape == (8,)
+
+
+def test_small_sets_take_turns_through_all_escapes(setup):
+    m, actor, _ = setup
+    f = RescueFilter(m, actor, RescueConfig(blends=(1.0, 0.5, 0.0), per_step=3))
+    seen, last = set(), np.array([4])
+    assert f.C == 18 and f.R == 9
+    for _ in range(3):
+        c = f._candidates(last)
+        assert c.shape == (1, 9) and set(f.lam[c[0]]) == {1.0, 0.5, 0.0} and (f.lam[c[0, -3:]] == 0.0).all()
+        assert last[0] in f.var[c[0]]                        # the one flown last is always tried
+        seen |= set(f.var[c[0]])
+    assert seen == set(range(6))
+
+
+def test_free_direction_keeps_its_side(setup):
+    """At a standstill in front of a tree, left and right are equally good: noise must not make the choice alternate."""
+    m, actor, c = setup
+    f, rng = RescueFilter(m, actor, c), np.random.default_rng(1)
+    trees, target, side = np.array([[[2.0, 0.0, 0.3, 1.0]]]), np.array([[10.0, 0.0, 1.5]]), []
+    for _ in range(50):
+        z = np.array([[0.0, 0, 1.5, 0, 0, 0, 1, 0, 0, 0]]); z[0, :2] += rng.normal(0, 0.03, 2); z[0, 3:5] += rng.normal(0, 0.05, 2)
+        to = f.towards(z, target, trees)[0]
+        side.append(np.sign(to[1]))
+        assert abs(np.linalg.norm(to) - 1.0) < 1e-6 and abs(np.degrees(np.arctan2(to[1], to[0]))) > 15
+    assert len(set(side)) == 1
+
+
+def test_escapes_past_an_obstacle_need_the_target(setup):
+    m, actor, c = setup
+    with pytest.raises(ValueError, match="target"):
+        RescueFilter(m, actor, c).decide(check.random_states(np.random.default_rng(0), 1), np.array([[m.gravity, 0, 0, 0]]), np.zeros((1, 3)),
+                                         np.zeros((1, 1, 4)), np.zeros((1, 1, 6)), 0.0)
+
+
+def test_no_standstill_between_dense_trees(setup):
+    """Before the tuning, a quarter of these missions hung in front of a gap at 1 m/s."""
+    m, actor, c = setup
+    r = run(m, actor, c, scene=SceneConfig(n_hazards=0, n_trees=(8, 11), gap=1.8), n=12, seed=3, cruise=1.0, T=40.0)
+    assert r["tree"] == 0.0 and r["goal"] == 1.0

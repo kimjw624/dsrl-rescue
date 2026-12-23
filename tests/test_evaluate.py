@@ -29,3 +29,24 @@ def test_unfiltered_batch_and_report(tmp_path):
     hit = np.array(e["hit_tree"]) | np.array(e["hit_hazard"])
     assert np.all(np.abs(np.array(e["t"]) - np.array(e["steps"]) * ev.STEP)[hit] <= ev.STEP)      # the time of the contact
     assert "no filter" in ev.report(tmp_path) and len((tmp_path / "missions.csv").read_text().splitlines()) == ev.BATCH + 1
+
+
+def test_batches_with_other_settings_are_flown_again(tmp_path):
+    c = {arm: next(c for c in ev.cases("main") if c["arm"] == arm) for arm in ("full", "switch")}
+    f = tmp_path / "x.json"
+    assert not ev.flown(f, c["full"])
+    f.write_text(json.dumps({"case": c["full"], "settings": ev.settings(c["full"])}))
+    assert ev.flown(f, c["full"])
+    f.write_text(json.dumps({"case": c["full"], "settings": {**ev.settings(c["full"]), "rise": 0.5}}))
+    assert not ev.flown(f, c["full"])
+    f.write_text(json.dumps({"case": c["full"]}))                             # from before the tuning
+    assert not ev.flown(f, c["full"]) and ev.flown(f, c["switch"])
+
+
+def test_small_setting_is_the_one_in_the_tarot_file():
+    from pathlib import Path
+
+    import yaml
+    d = yaml.safe_load((Path(ev.__file__).parents[1] / "ros2/dsrl_rescue_bridge/config/tarot650.yaml").read_text())
+    text = next(p["ros__parameters"]["filter"] for p in d.values())
+    assert json.loads(text) == ev.SMALL

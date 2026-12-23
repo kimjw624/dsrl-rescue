@@ -30,9 +30,19 @@ class RescueConfig:
     v_c: float = 1.0               # speed bound [m/s]
     a_c: float = 0.5               # acceleration bound [m/s^2]
     hazard_err: tuple = (0.05, 0.10)      # measurement error: position [m], velocity [m/s]
-    # --- recovery family: (speed [m/s], angle [deg] from "straight away from the threat").
+    # --- recovery family: (speed [m/s], angle [deg] from "straight away from the threat"), or with a third entry 1:
+    #     the angle is taken from the direction to the target, so that this escape goes past the obstacle.
     #     The fastest entry must exceed v_c, or certificates are lost near a pursuer (checked below).
-    variants: tuple = ((0.5, 0.0), (0.5, 90.0), (0.5, -90.0), (1.5, 0.0), (1.5, 60.0), (1.5, -60.0))
+    variants: tuple = ((1.0, 0.0), (2.0, 60.0), (2.0, -60.0), (2.0, 0.0, 1), (2.0, 25.0, 1), (2.0, -25.0, 1))
+    past_speed: float = 2.0        # escapes towards the target are never faster than this: the cruise speed of the task
+                                   # (the simulator, the environment and the flight runtime fill it in) [m/s]
+    free_margin: float = 0.5       # their angle counts from the free direction closest to the target: a ray that keeps
+                                   # this much beyond the drone's circle to every tree; 0 = from the target itself [m]
+    past_push: float = 0.5         # push_dist of these escapes
+    tight_hover: bool = True       # a plan that ends in the hover reserves the room its remaining motion needs, not the
+                                   # radius of the whole hover set
+    per_step: int = 0              # recovery variants tried per control step: the one flown last and the next others in
+                                   # turn, so that a slow computer still uses the whole family; 0 = all of them
     react: float = 0.10            # attitude reaction time in the stopping margin (NOT the delay D) [s]
     a_evade: float = 1.5           # deceleration credited in the stopping margin
     a_evade_min: float = 0.3       # below this the braking end is refused
@@ -46,18 +56,24 @@ class RescueConfig:
     h_off: float = 2.0             # ... 0 above
     # --- blending
     blends: tuple = (1.0, 0.75, 0.5, 0.25, 0.0)
-    fade_off: float = 1.0          # task share allowed <= clip(h / fade_off, 0, 1); 0 = no fade
+    # The five below only choose among certified candidates: they shape the flight, not the guarantee.
+    fade_off: float = 0.0          # task share allowed <= clip(h / fade_off, 0, 1), h: stopping margin now; 0 = off
+    fade_slack: float = 0.3        # task share allowed <= clip(slack / fade_slack, 0, 1), slack: room [m] that the
+                                   # candidate's own certified trajectory keeps beyond tube and margins; 0 = off
+    rise: float = 0.05             # the task share may grow by this much per control step (it may fall at once)
+    ahead: float = 0.3             # preference for the escapes that go past the obstacle, in the same units as `stay`
+    stay: float = 0.2              # preference for the recovery variant flown last (in units of the scaled command)
     obstacle_range: float = 5.0    # what the learned hover policy sees
     z_max: float = 10.0            # ceiling
 
     def __post_init__(self):
         for f in ("x0_err", "hazard_err", "blends"):
             object.__setattr__(self, f, tuple(float(v) for v in getattr(self, f)))
-        object.__setattr__(self, "variants", tuple(tuple(float(v) for v in e) for e in self.variants))
+        object.__setattr__(self, "variants", tuple((float(e[0]), float(e[1]), float(e[2]) if len(e) > 2 else 0.0) for e in self.variants))
         if self.blends[-1] != 0.0 or list(self.blends) != sorted(self.blends, reverse=True):
             raise ValueError("blends must fall from the task command (1) to pure recovery (0)")
-        if max(v[0] for v in self.variants) <= self.v_c:
-            raise ValueError("the fastest recovery must be faster than the hazard speed bound v_c")
+        if max((v[0] for v in self.variants if not v[2]), default=0.0) <= self.v_c:
+            raise ValueError("the fastest recovery that flies away must be faster than the hazard speed bound v_c")
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "RescueConfig":

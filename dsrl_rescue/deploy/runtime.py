@@ -3,12 +3,12 @@
     d = observer.update(x, t, queue)                    push estimate, with the command that ACTED since the last step
     z = predict(m, x, queue, d, t)                      state D ahead, from commands already on their way
     u_task = task policy(z, target, known trees, d)
-    u = filter.decide(z, u_task, d, trees, hazards, t)
+    u = filter.decide(z, u_task, d, trees, hazards, t, target)
     queue.push(t, u)
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import time
 
 import numpy as np
@@ -61,7 +61,7 @@ class RescueRuntime:
         if cfg.task_policy not in ("straight", "search"):
             raise ValueError(f"task_policy must be straight or search, got {cfg.task_policy!r}")
         self.cfg, self._log = cfg, logger
-        self.rc = cfg.filter_config()
+        self.rc = replace(cfg.filter_config(), past_speed=float(cfg.cruise))
         self.m, self.actor, self.meta = load_backup(policy_folder(cfg.policy))
         self.m.r_drone = float(cfg.drone_radius)
         self.trees, self.target = cfg.layout()
@@ -76,7 +76,7 @@ class RescueRuntime:
         self.label = (f"target {self.target[:2].tolist()} m, {len(self.trees)} trees, "
                       + ("hazard tracker" if cfg.hazard_tracker else f"{0 if self.virtual is None else len(self.virtual.r)} virtual hazards")
                       + f"; policy {cfg.policy}, delay {self.rc.delay:g} s, drone radius {self.m.r_drone:g} m, "
-                      f"{self.filter.C} candidates every {1e3 * self.dt:.0f} ms, tube {T.p[0]:.2f}-{T.p[-1]:.2f} m, "
+                      f"{self.filter.R} candidates every {1e3 * self.dt:.0f} ms, tube {T.p[0]:.2f}-{T.p[-1]:.2f} m, "
                       f"hover tube {T.hp:.2f} m")
         self.reset()
         t0 = time.perf_counter()
@@ -114,7 +114,7 @@ class RescueRuntime:
         u = self.task(z, self.target[None], self.trees[None], d)
         near = np.zeros((1, N_HAZARD_SLOTS, 6)); near[0, 0] = [z[0, 0] + 0.6, z[0, 1], 0, 0, 0.3, 1]
         for i, hz in enumerate((0 * near, near, near)):               # certified, tracked, and lost
-            f.decide(z, u, d, self.trees[None], hz, 2.0 * i)
+            f.decide(z, u, d, self.trees[None], hz, 2.0 * i, self.target[None])
 
     # ------------------------------------------------------------------ before the hand-over
     def reset_observer(self, x: np.ndarray) -> None:
@@ -144,7 +144,8 @@ class RescueRuntime:
         trees = self.trees[None].copy()
         trees[..., 3] = surface_distance(X[:, 0:2], trees) <= self.cfg.sensing_range
         f = RescueFilter(self.m, self.actor, self.rc)
-        _, info = f.decide(X, self.task(X, self.target[None], trees, d), d, trees, self._hazards(0.0)[None], 0.0)
+        _, info = f.decide(X, self.task(X, self.target[None], trees, d), d, trees, self._hazards(0.0)[None], 0.0,
+                           self.target[None])
         ok = int(info["mode"][0]) == 0
         return ok, "" if ok else "no plan can be certified from here (an obstacle is too close to the start)"
 
@@ -195,7 +196,7 @@ class RescueRuntime:
         trees = self.trees[None].copy(); trees[0, :, 3] = self.known
         u_task = self.task(z, self.target[None], trees, d)
         hz = self._hazards(t)
-        U, info = self.filter.decide(z, u_task, d, trees, hz[None], t)
+        U, info = self.filter.decide(z, u_task, d, trees, hz[None], t, self.target[None])
         u = U[0]
         self.queue.push(t, U)
         now = self.virtual.at(t) if self.virtual is not None else hz

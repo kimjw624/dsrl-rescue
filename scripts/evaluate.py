@@ -30,16 +30,21 @@ BATCH = 50
 STEP = 0.04                    # control period [s]
 SEED = 2000                    # first seed. 1000 was the pilot that shaped the claims in docs/EVALUATION.md
 # --- controllers. All use the same task ("fly straight at the target") unless `planner`, which steers round trees.
-# The switching filters fly the task command whenever it is certified, so the framework's fade is off for them.
-NO_BLEND = {"blends": [1.0, 0.0], "fade_off": 0.0}
+# FIRST: the settings before the tuning of 2026-12-23 (docs/TUNING.md); its six escapes all lead away from the obstacle.
+# The switching filters fly the task command whenever it is certified, so nothing holds the task share back for them.
+FIRST = {"variants": [[0.5, 0], [0.5, 90], [0.5, -90], [1.5, 0], [1.5, 60], [1.5, -60]], "fade_off": 1.0, "fade_slack": 0.0,
+         "rise": 1.0, "stay": 1e-3, "ahead": 0.0, "tight_hover": False}
+NO_BLEND = {**FIRST, "blends": [1.0, 0.0], "fade_off": 0.0}
 HOVER_ONLY = {**NO_BLEND, "variants": [[1.5, 0.0]], "h_on": -9.0, "h_off": -8.0}                 # and the escape law, too
-SMALL = {"blends": [1.0, 0.5, 0.0], "variants": [[1.0, 0.0], [1.0, 75.0], [1.0, -75.0]], "v_c": 0.6}
+SMALL = {"blends": [1.0, 0.5, 0.0], "variants": [[1.0, 0], [1.0, 60], [1.0, -60], [2.0, 0, 1], [2.0, 25, 1], [2.0, -25, 1]],
+         "per_step": 3, "v_c": 0.6}                                                          # config/tarot650.yaml
 ARMS = {
     "none":         ("no filter", {"no_filter": True}),
     "planner":      ("no filter, task steers round trees", {"no_filter": True, "planner": True}),
     "hover":        ("one hover backup, switch", {"over": HOVER_ONLY}),
     "hover_planner": ("one hover backup, switch, task steers round trees", {"over": HOVER_ONLY, "planner": True}),
     "switch":       ("six escapes, switch, no blending", {"over": NO_BLEND}),
+    "first":        ("the framework before the tuning", {"over": FIRST}),
     "full":         ("**the framework**", {}),
     "full_planner": ("the framework, task steers round trees", {"planner": True}),
     "no_delay":     ("without predictor", {"use_delay": False}),
@@ -50,6 +55,7 @@ ARMS = {
     "full_06":      ("30 candidates", {"over": {"v_c": 0.6}}),
     "small_06":     ("9 candidates", {"over": SMALL}),
 }
+AS_BEFORE = ("none", "planner", "hover", "hover_planner", "switch")      # the same in batches made before the tuning
 SCENES = {
     "trees":  {"n_hazards": 0},
     "dense":  {"n_hazards": 0, "n_trees": (8, 11), "gap": 1.8},
@@ -75,7 +81,7 @@ def cases(part: str) -> list[dict]:
     C = lambda arm, scene, cruise, vehicle="normal", **k: {"part": part, "arm": arm, "scene": scene, "cruise": cruise, "vehicle": vehicle, "veh": {}, "truth": {}, **k}
     if part == "main":
         return [C(a, s, v) for s in ("trees", "dense", "cross", "wander", "pursue") for v in (1.0, 2.0)
-                for a in ("none", "planner", "hover", "hover_planner", "switch", "full", "full_planner")]
+                for a in ("none", "planner", "hover", "hover_planner", "switch", "first", "full", "full_planner")]
     if part == "ablation":
         return [C(a, "dense_cross", 2.0, v) for v in ("slow", "harsh") for a in ("full", "no_delay", "no_push", "no_age", "fixed", "plain")]
     if part == "limits":
@@ -96,10 +102,25 @@ class NoFilter:
     def __init__(self, m, actor, cfg) -> None:
         self.m = m
 
-    def decide(self, z, u_task, d, trees, hazards, t):
+    def decide(self, z, u_task, d, trees, hazards, t, target=None):
         n = len(z); o = np.zeros(n, int)
         return np.clip(u_task, self.m.low, self.m.high), {"mode": o, "end": o, "lam": np.ones(n), "decide_ms": 0.0,
                                                           "t_exp": np.full(n, -np.inf)}
+
+
+def settings(c: dict) -> dict:
+    """Every filter setting of a case, as stored with its batches."""
+    from dsrl_rescue.config import RescueConfig
+    s = RescueConfig.from_dict({**ARMS[c["arm"]][1].get("over", {}), "delay": VEHICLES[c["vehicle"]][1]}).as_dict()
+    return json.loads(json.dumps(s))
+
+
+def flown(path: Path, c: dict) -> bool:
+    """Is this batch there, and was it flown with today's settings?"""
+    if not path.exists():
+        return False
+    d = json.loads(path.read_text())
+    return d["settings"] == settings(c) if "settings" in d else c["arm"] in AS_BEFORE
 
 
 def batch(a: tuple) -> tuple[str, float]:
@@ -125,7 +146,7 @@ def batch(a: tuple) -> tuple[str, float]:
     r = run(m, actor, cfg, scene=SceneConfig(**SCENES[c["scene"]]), veh=TrueVehicle(**{**vehicle, **c["veh"]}), n=BATCH, seed=seed,
             cruise=c["cruise"], T=45.0, task=task, filt_cls=cls, truth=truth, **o)
     tmp = Path(path).with_suffix(".tmp")
-    tmp.write_text(json.dumps({"case": c, "seed": seed, "per_episode": r["per_episode"]})); tmp.replace(path)
+    tmp.write_text(json.dumps({"case": c, "seed": seed, "settings": settings(c), "per_episode": r["per_episode"]})); tmp.replace(path)
     return Path(path).stem, time.time() - t
 
 
@@ -153,7 +174,9 @@ def load(folder: Path) -> dict:
     """{case name: (case, {column: values over all missions, ordered by seed})}"""
     D: dict = {}
     for f in sorted((folder / "batches").glob("*.json")):
-        d = json.loads(f.read_text()); D.setdefault(name(d["case"]), []).append(d)
+        d = json.loads(f.read_text())
+        if flown(f, d["case"]):
+            D.setdefault(name(d["case"]), []).append(d)
     out = {}
     for k, L in D.items():
         L.sort(key=lambda d: d["seed"])
@@ -177,7 +200,7 @@ def report(folder: Path) -> str:
     med = lambda v, f=".1f": "–" if not len(v) else format(float(np.median(v)), f)
     R = ["# Evaluation of the unified filter in simulation", ""]
     # 1 ------------------------------------------------------------------ the guarantee
-    keeps = ("full", "full_planner", "switch", "hover", "hover_planner", "full_06", "small_06")      # their assumptions hold
+    keeps = ("full", "full_planner", "first", "switch", "hover", "hover_planner", "full_06", "small_06")      # their assumptions hold
     within = [(c, E) for c, E in D.values() if c["arm"] in keeps and c["part"] != "limits"]
     if within:
         n = sum(len(E["goal"]) for _, E in within); k = sum(int(E["in_cert"].sum()) for _, E in within)
@@ -257,7 +280,9 @@ if __name__ == "__main__":
     if not a.report:
         todo = [(c, SEED + s, str(out / "batches" / f"{name(c)}-{SEED + s}.json")) for s in range(-(-a.n // BATCH))
                 for part in parts for c in cases(part) if any(o in name(c) for o in a.only.split(","))]
-        left = [j for j in todo if not Path(j[2]).exists()]
+        left = [j for j in todo if not flown(Path(j[2]), j[0])]
+        if any(Path(j[2]).exists() for j in left):
+            print(f"{sum(Path(j[2]).exists() for j in left)} batches were flown with other filter settings: flown again", flush=True)
         print(f"{len(todo)} batches of {BATCH} missions, {len(todo) - len(left)} there already, {a.jobs} processes", flush=True)
         t0, busy = time.time(), 0.0
         with ProcessPoolExecutor(a.jobs) as ex:
