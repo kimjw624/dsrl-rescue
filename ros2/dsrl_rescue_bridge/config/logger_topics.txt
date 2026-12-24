@@ -1,0 +1,22 @@
+vehicle_local_position 20 0
+vehicle_attitude 10 0
+vehicle_angular_velocity 5 0
+vehicle_rates_setpoint 5 0
+vehicle_attitude_setpoint 20 0
+vehicle_thrust_setpoint 20 0
+vehicle_odometry 20 0
+vehicle_visual_odometry 0 0
+vehicle_gps_position 0 0
+vehicle_air_data 50 0
+sensor_combined 10 0
+distance_sensor 50
+estimator_status_flags 200
+estimator_innovations 100
+hover_thrust_estimate 100 0
+actuator_motors 20 0
+battery_status 100 0
+offboard_control_mode 100 0
+vehicle_control_mode 0 0
+vehicle_land_detected 0 0
+vehicle_status 0 0
+failsafe_flags 0 0
