@@ -10,6 +10,7 @@ from dsrl_rescue.nominal import Nominal, NominalConfig
 from dsrl_rescue.config import RescueConfig
 from dsrl_rescue.delay import CommandQueue, DelayAwareObserver, predict
 from dsrl_rescue.filter import MODES, RescueFilter
+from dsrl_rescue.task import drive
 
 
 # --------------------------------------------------------------------------- the simulated vehicle
@@ -66,6 +67,7 @@ class Plant:
         self.gust_ph = rng.uniform(0, 2 * np.pi, E)
         self.buf = np.tile(np.array([m.gravity, 0, 0, 0.0]), (E, int(cfg.delay_max) + 1, 1))
         self.t = 0.0
+        self.a_max = np.inf
 
     def estimate(self) -> np.ndarray:
         if self.cfg.ideal:
@@ -88,7 +90,7 @@ class Plant:
         self.buf = np.roll(self.buf, 1, axis=1)
         self.buf[:, 0] = u
         ud = self.buf[np.arange(u.shape[0]), self.delay]
-        a_cmd = np.clip(ud[:, 0], m.low[0], m.high[0]) * self.g_a
+        a_cmd = np.minimum(np.clip(ud[:, 0], m.low[0], m.high[0]) * self.g_a, self.a_max)
         w_cmd = np.clip(ud[:, 1:4], m.low[1:], m.high[1:]) * self.g_w[:, None]
         h = m.dt / c.substeps
         x = self.x.copy()
@@ -136,6 +138,7 @@ class TrueVehicle:
     gust: float = 0.15               # sinusoidal part
     gust_hz: tuple = (0.05, 0.2)
     noise: float = 1.0               # factor on the errors of the state estimate (PlantConfig.noise_*)
+    a_max: float = np.inf            # the thrust acceleration it can deliver at most, whatever is commanded [m/s^2]
 
 
 def make_scenes(s: SceneConfig, n: int, seed: int):
@@ -218,7 +221,7 @@ def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVeh
                      thrust_gain=(0.96, 1.04), rate_gain=(0.97, 1.03), gust=veh.gust, gust_freq=veh.gust_hz,
                      noise_p=0.02 * veh.noise, noise_v=0.03 * veh.noise, noise_att=0.01 * veh.noise)
     P = Plant(m, pc, ep.x0, seed + 11)
-    P.delay[:] = veh.dead_steps
+    P.delay[:] = veh.dead_steps; P.a_max = veh.a_max
     th = rng.uniform(-np.pi, np.pi, n)
     P.wind = veh.push * np.stack([np.cos(th), np.sin(th), 0 * th], 1)
     cc = replace(c, past_speed=cruise, delay=c.delay if use_delay else 0.0)
@@ -234,7 +237,7 @@ def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVeh
     clear = {k: np.full(n, 9.0) for k in ("tree", "hazard")}
     t_goal = np.full(n, np.nan); t_end = np.full(n, np.nan); modes = np.zeros((n, 3)); ends = np.zeros((n, 3)); dl = np.zeros(n); lp = None
     share = np.zeros(n); dw = np.zeros(n); up = u
-    tilt = np.zeros(n); ms = []; rec = []; t_exp = np.full(n, -np.inf); covered = np.zeros(n, bool)
+    tilt = np.zeros(n); path = np.zeros(n); vmax = np.zeros(n); ms = []; rec = []; t_exp = np.full(n, -np.inf); covered = np.zeros(n, bool)
     for k in range(int(T / m.dt)):
         t = k * m.dt
         if k % c.hold == 0:
@@ -245,7 +248,7 @@ def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVeh
             if not active.all():                       # missions that are over: a hover in free air, which costs no time
                 over, trees = ~active, trees.copy()
                 z[over] = [0, 0, scene.z, 0, 0, 0, 1, 0, 0, 0]; d[over] = 0.0; trees[over] = 0.0; rows[over] = 0.0
-            u, info = f.decide(z, task(z, ep.goal, trees, d), d, trees, rows, t, ep.goal)
+            _, u, info = drive(task, f, z, ep.goal, trees, d, rows, t)
             q.push(t, u)
             modes[np.arange(n), info["mode"]] += active
             ends[np.arange(n), info["end"]] += active
@@ -259,6 +262,7 @@ def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVeh
         P.apply(u, active)
         hz.step(P.x, t, m.dt)
         hist = hist[1:] + [hz.rows()]
+        speed = np.linalg.norm(P.x[:, 3:5], axis=1); path += active * speed * m.dt; vmax = np.where(active, np.maximum(vmax, speed), vmax)
         ct = surface_distance(P.x[:, :2], ep.obst).min(1) - m.r_drone
         ch = (np.linalg.norm(P.x[:, None, :2] - hz.p, axis=2) - scene.hazard_r - m.r_drone).min(1, initial=9.0)
         clear["tree"] = np.where(active, np.minimum(clear["tree"], ct), clear["tree"])
@@ -285,7 +289,7 @@ def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVeh
          **{f"mode_{k}": float(modes[:, i].sum() / modes.sum()) for i, k in enumerate(MODES)},
          "per_episode": {"goal": out["goal"].tolist(), "tree": clear["tree"].tolist(), "hazard": clear["hazard"].tolist(),
                          "lost_steps": modes[:, 2].tolist(), "hit_tree": out["tree"].tolist(), "hit_hazard": out["hazard"].tolist(),
-                         "hit_floor": out["floor"].tolist(), "in_cert": covered.tolist(), "t": tt.tolist(), "tilt": tilt.tolist(),
+                         "hit_floor": out["floor"].tolist(), "in_cert": covered.tolist(), "t": tt.tolist(), "tilt": tilt.tolist(), "path": path.tolist(), "vmax": vmax.tolist(),
                          "steps": modes.sum(1).tolist(), "share": (share / modes.sum(1)).tolist(),
                          "dlam_per_s": (dl / tt).tolist(), "drate_per_s": (dw / tt).tolist()}}
     r["timeout"] = 1.0 - r["goal"] - r["tree"] - r["hazard"] - r["floor"]

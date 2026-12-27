@@ -1,0 +1,87 @@
+{
+  "notes": "Tarot 650 with realistic limits (2026-12-25). In 11 healthy flights 99 % of the roll and pitch rates were below 1.0 rad/s and hover took 0.64 to 0.78 of the throttle, so 1.2 g is what the motors can hold with room left for attitude control. Command box 0.8 to 1.2 g, roll/pitch 1.0 rad/s, yaw 0.4 rad/s; drone radius 0.52 m. Horizontal LQR weights as before (the rate margin is not what limits the hover set: c_U 154 against c_B 20), vertical input weight rescaled by the smaller thrust margin (c_U 86). Start speeds up to 1.6 m/s for a cruise speed of 1 m/s.",
+  "strike": {
+    "dt": 0.02,
+    "gravity": 9.81,
+    "a_cmd_min": 7.848,
+    "a_cmd_max": 11.772,
+    "omega_max": 1.0,
+    "omega_z_max": 0.4,
+    "T": 1.5,
+    "z_floor": 0.5,
+    "r_drone": 0.52,
+    "lqr_q": [
+      8.0,
+      8.0,
+      32.0,
+      0.1,
+      0.1,
+      5.0,
+      8.0,
+      8.0,
+      5.8
+    ],
+    "lqr_r": [
+      1.5,
+      12.15,
+      12.15,
+      9.06
+    ],
+    "c_B": 20.0,
+    "wind_accel_max": 0.3,
+    "n_obstacle_slots": 4,
+    "n_chaser_slots": 0,
+    "backup_action": "residual_lqr"
+  },
+  "region": {
+    "z_min": 1.0,
+    "z_max": 3.0,
+    "speed_max": 1.6,
+    "fast_speed_min": 0.8,
+    "vz_max": 0.5,
+    "tilt_max_deg": 20.0,
+    "yaw_max_deg": 10.0,
+    "shell_speed_max": 0.8,
+    "shell_vz_max": 0.3,
+    "shell_tilt_max_deg": 8.0,
+    "shell_z_margin": 0.15,
+    "shell_clear_margin": 0.2,
+    "shell_obstacles_max": 3,
+    "shell_dist_min": 1.2,
+    "obstacles_max": 3,
+    "dist_min": 0.8,
+    "dist_max": 5.0,
+    "cyl_fraction": 1.0,
+    "cyl_radius_min": 0.15,
+    "cyl_radius_max": 0.6,
+    "blocked_std": 0.4,
+    "mix_low": [
+      0.5,
+      0.2,
+      0.0,
+      0.3
+    ],
+    "mix_high": [
+      0.4,
+      0.4,
+      0.0,
+      0.2
+    ],
+    "pool_per_region": 50000,
+    "heldout_val": 1000,
+    "heldout_test": 2000
+  },
+  "sa": {
+    "sa_backbone": "td3",
+    "total_steps": 4000000,
+    "episode_max_steps": 112,
+    "curriculum_start_scale": 1.0,
+    "eval_every": 100000,
+    "log_every": 50000,
+    "action_smoothness_weight": 0.5,
+    "actor_activation": "relu",
+    "hidden_size": 64,
+    "actor_init": "lqr_bc",
+    "actor_start_update": 20000
+  }
+}

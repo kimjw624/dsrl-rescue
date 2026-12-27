@@ -49,6 +49,25 @@ def test_decision_stays_inside_the_command_box(setup):
     assert set(info["mode"]) <= {0, 1, 2}
 
 
+def test_a_wider_drone_is_the_same_as_thicker_obstacles(setup):
+    """Also for the learned hover policy, which was trained for one drone size and does not see it."""
+    from copy import deepcopy
+    m, actor, c = setup
+    rng = np.random.default_rng(4); z = check.random_states(rng, 200)
+    trees = np.zeros((200, 2, 4)); trees[..., 3] = 1.0; trees[..., 2] = rng.uniform(0.15, 0.4, (200, 2))
+    ang, gap = rng.uniform(-np.pi, np.pi, (200, 2)), rng.uniform(1.2, 3.5, (200, 2))
+    trees[..., :2] = z[:, None, :2] + gap[..., None] * np.stack([np.cos(ang), np.sin(ang)], -1)
+    hz, d, goal, task = np.zeros((200, 1, 6)), np.zeros((200, 3)), np.tile([14.0, 0, 1.5], (200, 1)), np.tile([9.81, 0, 0.2, 0], (200, 1))
+    out = []
+    for extra in (0.17, 0.0):                                # a drone 0.17 m wider; then trees 0.17 m thicker
+        k = deepcopy(m); k.r_drone = m.r_drone + extra
+        t = trees.copy(); t[..., 2] += 0.17 - extra
+        out.append(RescueFilter(k, type(actor)(k, actor.layers, actor.activation, actor.mid - actor.half, actor.mid + actor.half), c)
+                   .decide(z, task, d, t, hz, 0.0, goal))
+    np.testing.assert_allclose(out[0][0], out[1][0], atol=1e-6)
+    assert (out[0][1]["n_cert"] == out[1][1]["n_cert"]).all() and out[0][1]["n_cert"].max() > 0
+
+
 def test_no_contact_in_closed_loop(setup):
     m, actor, c = setup
     r = run(m, actor, c, scene=SceneConfig(), n=12, seed=3, cruise=1.5, T=30.0)
@@ -58,12 +77,15 @@ def test_no_contact_in_closed_loop(setup):
 def test_training_environment(setup):
     from dsrl_rescue.env import RescueEnv
     m, actor, c = setup
-    env = RescueEnv(m, actor, c, n=8, seed=1)
-    obs = env.reset()
-    assert obs.shape == (8, env.OBS_DIM)
-    for _ in range(5):
-        obs, reward, done, info = env.step(np.zeros((8, 4)))
-        assert np.isfinite(obs).all() and np.isfinite(reward).all() and info["valid"].shape == (8,)
+    from dsrl_rescue.task import TaskConfig
+    for kind in ("velocity", "rates"):
+        tc = TaskConfig(kind=kind, planner=kind == "velocity")
+        env = RescueEnv(m, actor, c, tc, n=8, seed=1, first=2)
+        obs = env.reset()
+        assert obs.shape == (8, tc.n_obs)
+        for _ in range(3):
+            obs, reward, done, info = env.step(np.full((8, tc.n_act), 0.2))
+            assert np.isfinite(obs).all() and np.isfinite(reward).all() and info["valid"].shape == (8,)
 
 
 def test_small_sets_take_turns_through_all_escapes(setup):

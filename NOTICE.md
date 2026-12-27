@@ -7,7 +7,8 @@
 | `dsrl_rescue/deploy/` | the same, `ps2rl/deploy/`; `frames`, `thrust`, `stamp_guard` from the bridge below | the classes of the landing, slow-track and cylinder tasks merged into one |
 | `ros2/dsrl_rescue_bridge/` | saluv1/dual_stage_rl, branch `feat/rescue-unified` (6968e40), `SITL_src/ps2rl_px4_bridge` | three node classes merged into one single-threaded node |
 | `dsrl_rescue/data/hover_td3_w128/` | PS2-RL, `checkpoints/cyl_online/td3_w128_seed0` | unchanged |
-| `training/phase1_jax/` | PS2-RL | unchanged subset |
+| `dsrl_rescue/data/hover_tarot650/`, `dsrl_rescue/data/task_tarot650/` | trained here | new |
+| `training/phase1_jax/` | PS2-RL | unchanged subset; `train.sh` and `tarot650.json` are from here |
 
 PS2-RL is Copyright (c) 2026 Azizan Lab, Massachusetts Institute of Technology, MIT licence. dual_stage_rl has no licence
 file; the `package.xml` of its bridge says MIT. Check with its authors before making this repository public.

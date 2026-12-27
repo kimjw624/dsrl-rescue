@@ -20,9 +20,23 @@ If the workspace already has `px4_msgs`, it is used as it is. It must be the bra
 source ~/ws_shared/install/setup.bash
 PX4_DIR=~/PX4-Autopilot scripts/sitl.sh gz_x500 label:=first       # Gazebo; HEADLESS=1 for no window
 PX4_DIR=~/PX4-Autopilot scripts/sitl.sh sih label:=first           # PX4's built-in simulator, light enough for a Pi
+PX4_DIR=~/PX4-Autopilot scripts/sitl.sh tarot label:=C1            # the same, as the Tarot, with config/tarot650.yaml
 ```
 
+With the learned task policy (Phase II), add `task_policy:=task_tarot650`, or the path of your own `policy` folder.
+
 It starts the agent and PX4 if they are not running, flies, draws the flight and stops what it started.
+A PX4 that is already running is used only if it simulates the drone you asked for, and never for `tarot`: that one needs
+the settings the script gives to its own PX4.
+
+From the host of a Docker container (here `px4sitl`), without opening a shell in it:
+
+```bash
+docker exec -it px4sitl bash -ic '
+pkill -9 -x px4; pkill -9 -f "[g]z sim"; pkill -9 -x MicroXRCEAgent; sleep 3
+source ~/ws_shared/install/setup.bash && cd ~/ws_shared/dsrl-rescue
+scripts/sitl.sh tarot label:=C1'
+```
 
 ## Fly, by hand
 

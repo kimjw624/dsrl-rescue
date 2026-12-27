@@ -18,13 +18,23 @@ Next to PS2-RL and `ps2rl_px4_bridge` in the same workspace it causes no conflic
 
 ## 2. Is the computer fast enough?
 
-Nothing else running:
+One command, about 8 minutes, nothing else running (it refuses while a DDS agent or PX4 runs, so no command can reach a vehicle):
+
+```bash
+scripts/pi_bench.sh
+```
+
+It times the controller alone, flies the whole chain three times against a stand-in PX4 (straight controller, then the learned policy
+twice), says PASS or FAIL and packs the results into `~/dsrl_pi_bench_<time>.tar.gz`. PASS means: target reached, at least 99 % of the
+control steps, no step over 40 ms, lost 0 %.
+
+The two parts by hand: first the controller alone,
 
 ```bash
 python3 scripts/timing.py --cpu 3
 ```
 
-It ends with the largest filter setting that fits half of the 40 ms period, as a line for the YAML. `tarot650.yaml` uses
+which ends with the largest filter setting that fits half of the 40 ms period, as a line for the YAML. `tarot650.yaml` uses
 9 candidates per step; the estimate for a Pi 4B is 14 ms per step with 9 and 29 ms with 30 (scaled from the controller flown
 on 2026-11-21). The 9 are three blends with three of the six escapes, which take turns (`per_step`). Keep `v_c` at 0.6
 there: the escapes that lead away are only 1 m/s fast.
@@ -36,7 +46,14 @@ ros2 run dsrl_rescue_bridge fake_px4 --config tarot650
 ros2 launch dsrl_rescue_bridge rescue.launch.py config:=tarot650 label:=bench
 ```
 
-Check: `whole step ... max` below 40 ms, control steps within 1 % of the expected number, lost 0 %.
+Add `task_policy:=task_tarot650` for the learned policy.
+
+Before you travel, fly the same cards in SITL with the same file. The simulator gets the Tarot's hover throttle and thrust
+limit ([SITL.md](SITL.md)):
+
+```bash
+PX4_DIR=~/PX4-Autopilot scripts/sitl.sh tarot label:=C1            # and with the arguments of A1 to B2 from step 6
+```
 
 ## 3. The YAML of your vehicle
 
@@ -48,7 +65,8 @@ Check: `whole step ... max` below 40 ms, control steps within 1 % of the expecte
 | `delay` | 0.12 to start with; step 6 measures it |
 | `worker_cpu`, `bridge_cpu` | two cores that nothing else uses, or -1 |
 
-If the vehicle cannot deliver 1.5 g or 2 rad/s, retrain the hover policy for a smaller box: [training](../training/README.md).
+The controller of `tarot650.yaml` asks for 0.8 to 1.2 g, 1.0 rad/s in roll and pitch and 0.4 rad/s in yaw at most. Another vehicle needs
+its own hover policy: [training](../training/README.md).
 
 ## 4. PX4 parameters
 
@@ -58,7 +76,10 @@ If the vehicle cannot deliver 1.5 g or 2 rad/s, retrain the hover policy for a s
 | `COM_RC_OVERRIDE` | 3 | the sticks take over in offboard mode too. **PX4's default, 1, does not do that** |
 | `COM_OF_LOSS_T` | 1 s (default) | offboard counts as lost after this |
 | `COM_OBL_RC_ACT` | 0 (default) | then: Position mode |
-| `GF_ACTION`, `GF_MAX_HOR_DIST`, `GF_MAX_VER_DIST` | your field | a fence PX4 itself enforces |
+| `GF_ACTION`, `GF_MAX_HOR_DIST`, `GF_MAX_VER_DIST` | 2 (hold), 15 m, 5 m | a fence PX4 itself enforces. The mission flies 8 m east: a radius of 8 m trips in flight |
+| `NAV_RCL_ACT` | 3 (land) | on losing the radio. The default, Return, climbs towards `RTL_RETURN_ALT` |
+| `RC_MAP_KILL_SW` | a switch of your remote | **0, the default, means there is no kill switch** |
+| `SDLOG_PROFILE` | 27 | full logs for the calibration ([PHASE3.md](PHASE3.md)) |
 
 Also: a mode switch to Position and a kill switch on the remote, both tried on the ground.
 
@@ -71,7 +92,8 @@ ros2 launch dsrl_rescue_bridge rescue.launch.py config:=tarot650 label:=A0
 ```
 
 The node takes off by itself. The vehicle must stand still and disarmed when it starts; the take-off point becomes the
-origin, x points **east**. Space for the mission in the YAML: 10 m east, 3 m to each side.
+origin, x points **east**. Space for the mission in the YAML: 10 m east and
+5 m to each side. It goes round the trees to the north or to the south, up to 3.3 m in SITL, and the arms add 0.5 m.
 
 Ways to stop, from soft to hard: sticks or the mode switch (the node sees it, ends and sends nothing more), Ctrl-C (PX4
 falls back to `COM_OBL_RC_ACT` after a second), kill switch. By itself the node stops the controller, hovers and
@@ -82,11 +104,12 @@ lands on arrival, on contact with a virtual obstacle, tilt over 35°, speed over
 | | Command after `... config:=tarot650` | Check before going on |
 |---|---|---|
 | A0 | `trees:=none hazards:=none target:="3,0" policy_timeout:=10`, **propellers off** | arms, the motors spin up; after about 10 s PX4 disarms by itself (`COM_DISARM_PRFLT`) and the node ends with `lost arming` |
-| A1 | `trees:=none hazards:=none target:="5,0" cruise:=0.5` | smooth flight; tilt under 10° |
+| A1 | `trees:=none hazards:=none target:="5,0" cruise:=0.5` | smooth flight; tilt under 15° (it leans 4 to 8° just to hover) |
 | A2 | the same with `cruise:=1.0` | then calibrate, below |
 | B1 | `hazards:=none trees:="3,0.2,0.3" target:="6,0"` | goes round; tree clearance above 0.2 m; lost 0 % |
 | B2 | `hazards:=none` | both trees |
 | C1 | nothing: the full YAML | the moving obstacle; lost 0 % |
+| C2 | `task_policy:=task_tarot650` | the same with the learned residual: about 11 s and 11° of tilt in SITL, up to 17° in the rehearsals with wind; lost 0 % |
 
 After A2:
 
@@ -104,6 +127,7 @@ python3 scripts/rehearse.py --config tarot650 --sweep
 ## 7. After each flight
 
 `python3 scripts/plot_flight.py --latest ~/dsrl_rescue_flights`, and keep the PX4 log (`.ulg`) with the folder.
+`python3 scripts/field_check.py <log.ulg>` says whether the vehicle is healthy and the settings are right.
 
 | You see | Likely cause |
 |---|---|

@@ -1,0 +1,57 @@
+{
+  "format": "dsrl-rescue-task/1",
+  "config": {
+    "kind": "velocity",
+    "repeat": 5,
+    "gain_v": 1.5,
+    "gain_u": 0.8,
+    "planner": false,
+    "sensing": 6.0,
+    "steer_escapes": true,
+    "share": true
+  },
+  "run": "velocity residual, seed 0, 2026-12-25",
+  "decisions": 400014,
+  "validation": {
+    "time": 17.712500000000002,
+    "times": [
+      15.29,
+      17.19,
+      17.99,
+      17.71,
+      19.9,
+      18.2
+    ],
+    "contacts": 0,
+    "reached": 1.0,
+    "return": 5.118217024776447
+  },
+  "train": {
+    "config": "tarot650",
+    "task": {
+      "kind": "velocity",
+      "repeat": 5,
+      "gain_v": 1.5,
+      "gain_u": 0.8,
+      "planner": false,
+      "sensing": 6.0,
+      "steer_escapes": true,
+      "share": true
+    },
+    "cruise": 1.0,
+    "a_max": 12.75,
+    "use_filter": true,
+    "reward": {
+      "time": 0.5,
+      "filter": 0.2,
+      "lost": 2.0,
+      "change": 0.05,
+      "size": 0.01,
+      "speed": 50.0,
+      "tilt": 20.0,
+      "bonus": 2.0,
+      "penalty": 10.0
+    },
+    "seed": 0
+  }
+}

@@ -19,6 +19,7 @@ from dsrl_rescue.delay import CommandQueue, DelayAwareObserver, predict
 from dsrl_rescue.filter import MODES, RescueFilter
 from dsrl_rescue.model import ABSENT, body_z, load_backup, surface_distance
 from dsrl_rescue.nominal import Nominal, NominalConfig
+from dsrl_rescue.task import PLAN, LearnedTask, drive
 
 N_HAZARD_SLOTS = 4
 
@@ -58,8 +59,6 @@ class VirtualHazards:
 
 class RescueRuntime:
     def __init__(self, cfg: RuntimeConfig, *, logger=None) -> None:
-        if cfg.task_policy not in ("straight", "search"):
-            raise ValueError(f"task_policy must be straight or search, got {cfg.task_policy!r}")
         self.cfg, self._log = cfg, logger
         self.rc = replace(cfg.filter_config(), past_speed=float(cfg.cruise))
         self.m, self.actor, self.meta = load_backup(policy_folder(cfg.policy))
@@ -68,7 +67,12 @@ class RescueRuntime:
         self.virtual = VirtualHazards(cfg.hazards, self.rc) if cfg.hazards.strip() else None
         if self.virtual is not None and cfg.hazard_tracker:
             raise ValueError("either virtual hazards or a hazard tracker, not both")
-        self.task = Nominal(self.m, NominalConfig(cruise=cfg.cruise, margin=cfg.search_margin, search=cfg.task_policy == "search"))
+        if cfg.task_policy in ("straight", "search"):
+            self.task = Nominal(self.m, NominalConfig(cruise=cfg.cruise, margin=cfg.search_margin, search=cfg.task_policy == "search"))
+        elif cfg.task_policy == "plan":
+            self.task = LearnedTask(self.m, None, cfg.cruise, PLAN)
+        else:
+            self.task = LearnedTask(self.m, policy_folder(cfg.task_policy, "task.json"), cfg.cruise)
         self.filter = RescueFilter(self.m, self.actor, self.rc)
         self.dt = self.rc.hold * self.m.dt                         # control period
         self.start_state = np.array([0.0, 0.0, cfg.flight_height, 0, 0, 0, 1, 0, 0, 0])
@@ -91,12 +95,13 @@ class RescueRuntime:
         """What the flight records keep about the controller."""
         return {"label": self.label, "trees_xyr": self.trees[:, :3].tolist(), "target": self.target.tolist(),
                 "drone_radius": self.m.r_drone, "dt": self.dt, "filter": self.rc.as_dict(),
-                "task_policy": self.task.cfg.as_dict(), "action_low": self.m.low.tolist(), "action_high": self.m.high.tolist(),
+                "task_policy": {"name": self.cfg.task_policy, **self.task.as_dict()}, "action_low": self.m.low.tolist(), "action_high": self.m.high.tolist(),
                 "policy_run": self.meta.get("run", "")}
 
     # ------------------------------------------------------------------ state
     def reset(self) -> None:
         self.filter.reset()
+        self._forget()
         self.known = np.zeros(len(self.trees), bool)
         self.queue: CommandQueue | None = None
         self.obs: DelayAwareObserver | None = None
@@ -106,15 +111,19 @@ class RescueRuntime:
         self._tracked: tuple[np.ndarray, float] | None = None
         self._x_last = self.start_state
 
+    def _forget(self) -> None:
+        if isinstance(self.task, LearnedTask):
+            self.task.reset()
+
     def _warm_up(self) -> None:
         """Compile everything before the vehicle needs it (tests/test_deploy.py checks that nothing is left for the flight)."""
         f = RescueFilter(self.m, self.actor, self.rc)
         x, d = self.start_state[None].copy(), np.zeros((1, 3))
         z = predict(self.m, x, CommandQueue(np.array([[self.m.gravity, 0.0, 0.0, 0.0]]), max(self.rc.delay, 0.02)), d, 0.0)
-        u = self.task(z, self.target[None], self.trees[None], d)
         near = np.zeros((1, N_HAZARD_SLOTS, 6)); near[0, 0] = [z[0, 0] + 0.6, z[0, 1], 0, 0, 0.3, 1]
         for i, hz in enumerate((0 * near, near, near)):               # certified, tracked, and lost
-            f.decide(z, u, d, self.trees[None], hz, 2.0 * i, self.target[None])
+            drive(self.task, f, z, self.target[None], self.trees[None], d, hz, 2.0 * i)
+        self._forget()
 
     # ------------------------------------------------------------------ before the hand-over
     def reset_observer(self, x: np.ndarray) -> None:
@@ -144,8 +153,8 @@ class RescueRuntime:
         trees = self.trees[None].copy()
         trees[..., 3] = surface_distance(X[:, 0:2], trees) <= self.cfg.sensing_range
         f = RescueFilter(self.m, self.actor, self.rc)
-        _, info = f.decide(X, self.task(X, self.target[None], trees, d), d, trees, self._hazards(0.0)[None], 0.0,
-                           self.target[None])
+        _, _, info = drive(self.task, f, X, self.target[None], trees, d, self._hazards(0.0)[None], 0.0)
+        self._forget()
         ok = int(info["mode"][0]) == 0
         return ok, "" if ok else "no plan can be certified from here (an obstacle is too close to the start)"
 
@@ -194,9 +203,8 @@ class RescueRuntime:
         dist = surface_distance(X[:, 0:2], self.trees[None])[0]
         self.known |= dist <= self.cfg.sensing_range
         trees = self.trees[None].copy(); trees[0, :, 3] = self.known
-        u_task = self.task(z, self.target[None], trees, d)
         hz = self._hazards(t)
-        U, info = self.filter.decide(z, u_task, d, trees, hz[None], t, self.target[None])
+        u_task, U, info = drive(self.task, self.filter, z, self.target[None], trees, d, hz[None], t)
         u = U[0]
         self.queue.push(t, U)
         now = self.virtual.at(t) if self.virtual is not None else hz

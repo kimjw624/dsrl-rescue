@@ -11,8 +11,10 @@
     hazards: "4.2,2.5,4.2,-2.5,26.5,0.3"          # virtual, moving: x0,y0,x1,y1,period [s],radius; peak 0.59 m/s
     flight_height: 1.5
     cruise: 1.0
+    task_policy: "straight"                       # task_tarot650: the learned residual on it (Phase II). Fly C1 without it first
 
-    # ---- vehicle
+    # ---- vehicle. The hover policy is made for this vehicle: 0.52 m, commands within 0.8 ... 1.2 g, 1.0 rad/s (yaw 0.4)
+    policy: "hover_tarot650"
     delay: 0.12                                   # fits of the four 2026-11-21 flights: 0.11, 0.12, 0.13, 0.21 s
     drone_radius: 0.52                            # centre to the tips of the propellers
     thrust_model: "linear"
@@ -20,7 +22,7 @@
 
     # ---- filter: 9 candidates per step fit the Pi (scripts/timing.py): three blends with three of the six escapes, which
     #      take turns. For moving obstacles up to 0.6 m/s. The last three escapes fly at the cruise speed at most.
-    filter: '{"blends": [1.0, 0.5, 0.0], "variants": [[1.0, 0], [1.0, 60], [1.0, -60], [2.0, 0, 1], [2.0, 25, 1], [2.0, -25, 1]], "per_step": 3, "v_c": 0.6}'
+    filter: '{"blends": [1.0, 0.5, 0.0], "variants": [[1.0, 0], [1.0, 60], [1.0, -60], [2.0, 0, 1], [2.0, 25, 1], [2.0, -25, 1]], "per_step": 3, "v_c": 0.6, "react": 0.2}'
 
     # ---- compute
     process: true
@@ -30,6 +32,7 @@
     # ---- flight: gates for GPS outdoors
     start_pos_tol: 0.4
     start_speed_tol: 0.4
+    start_tilt_tol_deg: 10.0                      # it leans 4 to 8 deg to hover (12 flights, October and November 2026)
     settle_time: 2.0
     policy_timeout: 40.0
     max_speed: 2.0

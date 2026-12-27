@@ -26,7 +26,9 @@ class RuntimeConfig:
     flight_height: float = 1.5            # height of the hand-over point and of the course
     goal_radius: float = 0.5              # "target reached": horizontal distance
     # --- the task policy
-    task_policy: str = "straight"         # straight: at the target, the filter alone goes round; search: free heading
+    task_policy: str = "straight"         # straight: at the target, the filter alone goes round; search: free heading; plan: free
+                                          # heading that predicts moving obstacles and also steers the escapes; or a trained
+                                          # policy: a folder in dsrl_rescue/data, or a path (training/README.md, Phase II)
     search_margin: float = 1.0            # search: clearance of the heading rays from the trees
     cruise: float = 1.0                   # [m/s]
     sensing_range: float = 6.0            # a tree is known once its surface is this close
@@ -155,12 +157,12 @@ def read_yaml(path: str | Path) -> dict:
     return dict(next(iter(doc.values()))["ros__parameters"])
 
 
-def policy_folder(name: str) -> Path:
+def policy_folder(name: str, file: str = "backup.json") -> Path:
     p = Path(name).expanduser()
     for q in (p, DATA / p):
-        if (q / "backup.json").exists():
+        if (q / file).exists():
             return q
-    raise FileNotFoundError(f"no learned hover policy '{name}' (looked for backup.json in {p} and {DATA / p})")
+    raise FileNotFoundError(f"no learned {'hover' if file == 'backup.json' else 'task'} policy '{name}' (looked for {file} in {p} and {DATA / p})")
 
 
 def pin(cpu: int) -> str:

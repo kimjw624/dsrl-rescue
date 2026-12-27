@@ -2,7 +2,8 @@
 
 Velocity command: horizontal speed ``cruise`` along the heading (slower within ``arrive_dist`` of the goal), vertical
 ``kz (z_goal - z)``. Heading search (``search``): the goal direction turned by 0, +-step ... +-max_turn; a heading is
-free when its ray keeps ``margin`` from every known tree. The free heading with the smallest turn (plus a preference
+free when its ray keeps ``margin`` from every known tree and, with ``predict``, from every moving obstacle where it will be
+when the vehicle gets to that point of the ray. The free heading with the smallest turn (plus a preference
 for the present direction of motion) is flown; if none is free, the one with the most clearance. Without the search it
 flies straight at the target and the safety filter alone goes round the obstacles.
 """
@@ -32,6 +33,7 @@ class NominalConfig:
     step_deg: float = 10.0
     n_samples: int = 8
     heading_weight: float = 0.5
+    predict: bool = False         # the rays also avoid moving obstacles, extrapolated with their present velocity
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -66,6 +68,9 @@ def velocity_command(m: CylModel, x: np.ndarray, v_des: np.ndarray, kv: float, k
 
 
 class Nominal:
+    def as_dict(self) -> dict:
+        return self.cfg.as_dict()
+
     def __init__(self, m: CylModel, cfg: NominalConfig | None = None) -> None:
         self.m = m
         self.cfg = cfg or NominalConfig()
@@ -74,13 +79,18 @@ class Nominal:
         self.ang = np.radians(c.step_deg) * np.asarray([0.0] + [s * i for i in range(1, k + 1) for s in (1.0, -1.0)])
         self.frac = np.arange(1, c.n_samples + 1) / c.n_samples
 
-    def heading(self, x: np.ndarray, goal: np.ndarray, obst: np.ndarray) -> np.ndarray:
+    @property
+    def wants_hazards(self) -> bool:
+        return self.cfg.search and self.cfg.predict
+
+    def heading(self, x: np.ndarray, goal: np.ndarray, obst: np.ndarray, hazards: np.ndarray | None = None) -> np.ndarray:
         """(..., 2) unit horizontal direction to fly (see the module)."""
         c = self.cfg
         to_g = goal[..., 0:2] - x[..., 0:2]
         d_g = np.sqrt(np.sum(to_g ** 2, axis=-1)) + 1e-9
         h0 = to_g / d_g[..., None]
-        if not c.search or obst.shape[-2] == 0:
+        moving = hazards if c.predict and hazards is not None and (hazards[..., 5] > 0.5).any() else None
+        if not c.search or (obst.shape[-2] == 0 and moving is None):
             return h0
         ca, sa = np.cos(self.ang), np.sin(self.ang)
         dirs = np.stack([ca * h0[..., None, 0] - sa * h0[..., None, 1], sa * h0[..., None, 0] + ca * h0[..., None, 1]], -1)
@@ -89,7 +99,12 @@ class Nominal:
         oc = obst[..., None, None, :, :]                                                                         # (..., 1, 1, M, 4)
         sd = np.sqrt(np.sum((pts[..., None, :] - oc[..., 0:2]) ** 2, axis=-1)) - oc[..., 2]
         sd = np.where(oc[..., 3] > 0.5, sd, 1e3)
-        clear = sd.min(axis=(-1, -2)) - c.margin                                                                 # (..., H)
+        clear = sd.min(axis=(-1, -2), initial=1e3) - c.margin                                                    # (..., H)
+        if moving is not None:                                         # sample s of a ray is reached after s / cruise seconds
+            t = L[..., None] * self.frac / max(c.cruise, 1e-6)                                                   # (..., S)
+            at = moving[..., None, None, :, 0:2] + t[..., None, :, None, None] * moving[..., None, None, :, 2:4]  # (..., 1, S, L, 2)
+            sm = np.sqrt(np.sum((pts[..., None, :] - at) ** 2, axis=-1)) - moving[..., None, None, :, 4]
+            clear = np.minimum(clear, np.where(moving[..., None, None, :, 5] > 0.5, sm, 1e3).min(axis=(-1, -2)) - c.margin)
         v = x[..., 3:5]
         lat = np.sign(h0[..., 0] * v[..., 1] - h0[..., 1] * v[..., 0])
         cost = np.abs(self.ang)
@@ -102,9 +117,10 @@ class Nominal:
         i = np.argmax(key, axis=-1)
         return np.take_along_axis(dirs, i[..., None, None], axis=-2)[..., 0, :]
 
-    def __call__(self, x: np.ndarray, goal: np.ndarray, obst: np.ndarray, d: np.ndarray | None = None) -> np.ndarray:
+    def __call__(self, x: np.ndarray, goal: np.ndarray, obst: np.ndarray, d: np.ndarray | None = None,
+                 hazards: np.ndarray | None = None) -> np.ndarray:
         c = self.cfg
-        h = self.heading(x, goal, obst)
+        h = self.heading(x, goal, obst, hazards)
         d_g = np.sqrt(np.sum((goal[..., 0:2] - x[..., 0:2]) ** 2, axis=-1))
         speed = c.cruise * np.clip(d_g / max(c.arrive_dist, 1e-6), 0.0, 1.0)
         v_des = np.concatenate([h * speed[..., None], (c.kz * (goal[..., 2] - x[..., 2]))[..., None]], axis=-1)

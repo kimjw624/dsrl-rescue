@@ -25,6 +25,7 @@ from pathlib import Path
 import resource
 import time
 
+import dsrl_rescue
 import numpy as np
 import rclpy
 from px4_msgs.msg import OffboardControlMode, TrajectorySetpoint, VehicleOdometry, VehicleRatesSetpoint, VehicleStatus
@@ -71,7 +72,7 @@ class RescueNode(Node):
         self.flight = RescueFlight(self.runtime, build(FlightConfig, {**p, "log_dir": log_dir}), logger=log,
                                    thrust_map=self.thrust.thrust_from_accel)
         if log_dir:
-            (Path(log_dir) / "node_params.json").write_text(json.dumps(p, indent=2) + "\n")
+            (Path(log_dir) / "node_params.json").write_text(json.dumps({**p, "controller_code": str(Path(dsrl_rescue.__file__).parent)}, indent=2) + "\n")
 
         # --- state
         self.x: np.ndarray | None = None           # [p, v, q], x east, y north, z up, body z up
@@ -106,7 +107,7 @@ class RescueNode(Node):
             self.create_subscription(Float64MultiArray, p["hazard_topic"], self._on_hazards, 1)
             log.info(f"moving obstacles from {p['hazard_topic']}")
         self.topic = name
-        log.info(f"node: pid {os.getpid()}, {pin(p['bridge_cpu'])}")
+        log.info(f"node: pid {os.getpid()}, {pin(p['bridge_cpu'])}; controller code from {Path(dsrl_rescue.__file__).parent}")
         log.info("PX4 topics: " + ", ".join(name.values()))
         log.info("ready: streaming setpoints, then requesting offboard mode and arming")
 

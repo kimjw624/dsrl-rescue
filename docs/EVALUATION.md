@@ -2,7 +2,8 @@
 
 `scripts/evaluate.py` flies random missions with the filter, with simpler filters and without one, always the same
 missions, and writes tables with confidence intervals. **It needs no training:** the hover policy is shipped, the task
-policy is a plain "fly to the target".
+policy is a plain "fly to the target". To evaluate a **trained task policy**, go to
+[The trained policy on the Tarot](#the-trained-policy-on-the-tarot).
 
 ```bash
 python3 scripts/evaluate.py --out eval --n 50 --jobs $(nproc)     # a first look
@@ -58,11 +59,72 @@ the drone will be (`cross`), turn at random (`wander`) or chase it (`pursue`), u
 vehicle has what the filter must live with: dead time and lag (0.11 s; slow vehicle 0.17 s), a constant push and a gust,
 thrust and rate gain errors, estimate noise, late and noisy obstacle data. It is not the filter's model.
 
-Not simulated: air drag, estimator drift and resets, missed detections, motors and battery. That is what SITL
+Not simulated: air drag, estimator drift and resets, missed detections, motors and battery (but for the thrust limit in `tarot`). That is what SITL
 ([SITL.md](SITL.md)) and flights are for.
+
+## The trained policy on the Tarot
+
+All parts above simulate a drone with a 0.35 m circle and a command box of 0.5 to 1.5 g and 2 rad/s, and no trained task policy.
+`--part tarot` flies the Tarot 650 with the filter of `config/tarot650.yaml`: 0.52 m, its own hover policy, commands within 0.8 to
+1.2 g and 1.0 rad/s. This is the evaluation of a policy trained in Phase II ([training/README.md](../training/README.md)):
+
+```bash
+python3 scripts/evaluate.py --out eval_policy --part tarot --n 1000 --jobs $(nproc)                              # the shipped policy
+python3 scripts/evaluate.py --out eval_policy --part tarot --n 1000 --jobs $(nproc) --policy task_tarot650 runs/s0/policy   # and your own
+python3 scripts/evaluate.py --out eval_policy --report                                                         # only the tables
+```
+
+- **Scenes:** the six kinds the policy was trained on (scattered trees; dense trees; crossing obstacles, wandering obstacles and
+  two pursuers among trees; dense trees with crossing obstacles), each in calm and in windy air: 12 cases. The missions themselves are
+  new: seeds 100,000 on, which training, validation and tuning never used, and different ones in every case.
+- **Controllers**, all on the same missions: the straight controller and the policy, each with and without the filter, and the
+  planner behind the filter for comparison.
+- **Result:** the table is printed at the end and stands in `report.md`; `report.png` shows it; `missions.csv` has every mission. A
+  mission that does not arrive counts with 45 s. Pursuers have their own lines and are not in the overall numbers.
+- A policy that was trained again under the same name is noticed and flown again; the other controllers are not.
+
+How many missions: `--n` is per case, and ten cases are counted together.
+
+| `--n` | missions per controller | time difference known to | 0 contacts mean a rate below | core-hours |
+|---|---|---|---|---|
+| 50 | 500 | ± 0.4 s | 0.60 % | 0.13 |
+| 200 | 2,000 | ± 0.2 s | 0.15 % | 0.5 |
+| **1000** | **10,000** | **± 0.1 s** | **0.03 %** | **2.5** |
+
+Two policies behind the filter hardly differ in contacts (about one in a thousand missions), so compare them by time, and without the
+filter by contacts. If the policies are close, train more seeds before flying more missions: the seed is the larger uncertainty.
+
+Result of 2026-12-27 with `--n 1000`:
+
+| | missions | mean time [s] | against straight [s] | target reached | contacts |
+|---|---|---|---|---|---|
+| straight controller | 10,000 | 20.2 | | 9,958 | 10 |
+| **learned policy** (`task_tarot650`) | 10,000 | **17.6** | **−2.67 ± 0.08** | 9,998 | 2 |
+| planner without learning, for comparison | 10,000 | 17.7 | −2.52 ± 0.08 | 9,997 | 0 |
+| straight controller, no filter | 10,000 | 40.9 | | 1,345 | 8,655 |
+| learned policy, no filter | 10,000 | 24.8 | | 6,849 | 3,151 |
+
+- No contact while a certificate was valid, in 36,000 flights behind the filter (pursuers included): a rate below 0.008 % (95 %).
+- The gain grows with the difficulty: 0.4 s among scattered trees, 1.9 s among dense ones, 4.7 s when obstacles also cross.
+- 2 against 10 contacts, never on the same mission: exact McNemar p = 0.04. All with moving obstacles, both of the policy's with wandering ones.
+- The policy never ran out of time; the straight controller did in 32 missions.
+- Pursuers, 2,000 missions each: 17 contacts with the policy, 210 with the straight controller, 81 with the planner.
+- **The policy needs the filter:** alone it touches something in 32 % of the missions, among dense trees with crossing obstacles in 62 %.
+
+Result of 2026-12-25 with other missions (seeds 20000 and 20001, 800 per controller, the first four kinds of scenes only):
+
+| task policy | mean time [s] | target reached | contacts | without the filter: contacts |
+|---|---|---|---|---|
+| straight at the target | 19.5 | 797 | 1 | 679 |
+| **learned residual**, seed 0 (shipped as `task_tarot650`) | **16.9** | 800 | 0 | 185 |
+| learned residual, seed 1 | 17.1 | 800 | 0 | 175 |
+| planner without learning, for comparison | 17.3 | 798 | 1 | |
+
+- The narrower command box costs the straight controller nothing (19.5 s against 19.6 s with the old box, 400 missions each).
+- A residual on thrust and body rates instead of the velocity command (300,000 decisions): 15.5 s, but by flying up to 1.36 m/s. At the
+  same top speed the velocity residual needs 15.3 s, with half the changes of the body-rate command and 18° instead of 24° of tilt.
 
 ## When is training worth it?
 
-Compare "the framework" with "the framework, task steers round trees" in the report. Whatever a better task brings there
-in time and share changes is what a learned task policy (Phase II, [training/README.md](../training/README.md)) can hope for.
+For time, not for safety: see the learned residual above (Phase II, [training/README.md](../training/README.md)).
 Contacts while a certificate is valid cannot depend on it: the certificate checks the trajectory, not where it came from.

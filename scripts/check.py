@@ -332,8 +332,10 @@ CHECKS = {"lemma": check_lemma, "queue": check_queue, "kernel": check_kernel, "t
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(); p.add_argument("--only", choices=CHECKS); p.add_argument("--filter", default="", help="JSON overrides of RescueConfig")
+    p.add_argument("--policy", default=str(POLICY), help="hover policy: a folder in dsrl_rescue/data, or a path")
     a = p.parse_args()
-    m, actor, _ = om.load_backup(POLICY)
+    from dsrl_rescue.deploy.settings import policy_folder
+    m, actor, _ = om.load_backup(policy_folder(a.policy))
     c = RescueConfig.from_dict(json.loads(a.filter) if a.filter else None)
     res = {}
     for name in ([a.only] if a.only else CHECKS):

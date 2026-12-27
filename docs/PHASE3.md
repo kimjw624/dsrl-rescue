@@ -48,6 +48,10 @@ probability n / (n + 1): 5 flights 83 %, 19 flights 95 %. A flight in more wind 
 | straight passes at 1, 2 and 3 m/s and full stops from each | drag, braking (`a_evade`, `react`) | three each, free field |
 | a person or vehicle walking and running past the sensor | `v_c`, `a_c`, `hazard_err`, `hazard_latency` | tracker output and a reference |
 
-Rates: position 50 Hz, attitude 100 Hz, rates and rate setpoints 200 Hz. `ros2/dsrl_rescue_bridge/config/logger_topics.txt` asks PX4 for that; put it on
-the SD card as `etc/logging/logger_topics.txt`. In PX4 1.17 this list **replaces** the default topics, so take it off again
-after the data flights. It has not been tried on a flight controller yet; look for dropouts in the first log.
+Logging: set `SDLOG_PROFILE` to 27 (defaults, estimator replay, system identification, fast manoeuvres). Do not put a
+`logger_topics.txt` on the SD card: in PX4 1.17 such a list **replaces** the default topics. Check each log before leaving
+the field:
+
+```bash
+python3 scripts/field_check.py flight.ulg       # several logs: also totals against the campaign targets
+```

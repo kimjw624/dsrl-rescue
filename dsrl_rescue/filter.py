@@ -56,6 +56,9 @@ class RescueFilter:
         self.mu = np.where(self.lam > 0, cfg.margin + cfg.fresh_margin, cfg.margin)   # pure recovery: no extra
         self.h_end = np.where(self.lam > 0, cfg.fresh_margin_h, 0.0)
         self.way = Nominal(m, NominalConfig(cruise=cfg.past_speed, margin=m.r_drone + cfg.free_margin, search=cfg.free_margin > 0))
+        # The hover policy does not see the drone's size. For a drone wider than the one it was trained for, trees that much
+        # thicker are the same problem, so it needs no new training. The certificate always uses the real trees.
+        self.thicker = m.r_drone - float(m.settings.get("r_drone", m.r_drone))
         self.plan: Plan | None = None
         self.turn = 0
         self.side: np.ndarray | None = None      # (E, 2) free direction chosen last
@@ -71,9 +74,10 @@ class RescueFilter:
 
     # ------------------------------------------------------------------------------- one decision
     def decide(self, z: np.ndarray, u_task: np.ndarray, d: np.ndarray, trees: np.ndarray, hazards: np.ndarray,
-               t: float, target: np.ndarray | None = None) -> tuple[np.ndarray, dict]:
+               t: float, target: np.ndarray | None = None, direction: np.ndarray | None = None) -> tuple[np.ndarray, dict]:
         """z (E,10) predicted state, u_task (E,4), d (E,3), trees (E,M,4), hazards (E,L,6), t: time of the
-        measurements, target (E,3): only for escapes that go past an obstacle towards it. Returns the command (E,4)
+        measurements, target (E,3): only for escapes that go past an obstacle towards it; direction (E,2): where these
+        fly instead of the free direction, length <= 1 (a learned task policy). Returns the command (E,4)
         and a record of the decision."""
         t0 = time.perf_counter()
         m, c, E = self.m, self.cfg, z.shape[0]
@@ -84,13 +88,14 @@ class RescueFilter:
                              np.ones(E))
         p = self.plan
         view = local_view(m, z, trees, c.obstacle_range)
+        view[..., 2] += self.thicker * view[..., 3]                  # only what the learned hover policy sees
         age = np.full(E, c.hazard_latency + c.delay)                 # z is D ahead of the measurements
         a_e = self.braking_credit(d)
         to = np.zeros((E, 2))
         if self.L.past.any():
             if target is None:
                 raise ValueError("a recovery variant refers to the target: pass it to decide()")
-            to = self.towards(z, np.asarray(target, float), trees)
+            to = self.towards(z, np.asarray(target, float), trees) if direction is None else np.ascontiguousarray(direction, float)
         data = (z, view, trees, hazards, age, d, a_e, to)
         cand = self._candidates(p.var)
         U, end, slack, h = self._rollouts(data, u_task, cand, full=False)
