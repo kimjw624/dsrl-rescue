@@ -11,10 +11,10 @@ class _Str(str):
 
 
 class Library:
-    def __init__(self, formats=("YUV420", "YUYV"), width_cut=3280, rate=30.0, die_after=None, pad=24) -> None:
-        self.formats_, self.cut, self.rate, self.die, self.pad = formats, width_cut, rate, die_after, pad
+    def __init__(self, formats=("YUV420", "YUYV"), width_cut=3280, rate=30.0, die_after=None, pad=24, chroma=(128, 128)) -> None:
+        self.formats_, self.cut, self.rate, self.die, self.pad = formats, width_cut, rate, die_after, pad; self.chroma = chroma
         self.done, self.lock, self.fd, self.k, self.running, self.queue, self.settings = [], threading.Lock(), os.eventfd(0, os.EFD_NONBLOCK), 0, False, [], None
-        ids = {n: N(name=n) for n in ("FrameDurationLimits", "AeEnable", "ExposureTime", "AnalogueGain", "SensorTimestamp", "ScalerCrop")}
+        ids = {n: N(name=n) for n in ("FrameDurationLimits", "AeEnable", "ExposureTime", "AnalogueGain", "AwbEnable", "ColourGains", "SensorTimestamp", "ScalerCrop")}
         ids = {n: _Id(n) for n in ids}; self.controls = N(**ids)
         self.StreamRole = N(VideoRecording=1); self.Request = N(Status=N(Complete="ok")); self.CameraConfiguration = N(Status=N(Invalid="invalid"))
         self.PixelFormat, self.Size = _Str, lambda w, h: N(width=w, height=h)
@@ -36,7 +36,8 @@ class Library:
     def allocate(self, stream):
         n = self.s.stride * self.s.size.height * 3 // 2; self.bufs, self.files = [], []
         for _ in range(4):
-            f = tempfile.TemporaryFile(); self.files.append(f); fd = f.fileno(); os.ftruncate(fd, n); self.bufs.append(N(planes=[N(fd=fd, offset=0, length=self.s.stride * self.s.size.height)], metadata=N(timestamp=0)))
+            f = tempfile.TemporaryFile(); self.files.append(f); fd = f.fileno(); os.ftruncate(fd, n); self.bufs.append(N(metadata=N(timestamp=0), planes=[
+                N(fd=fd, offset=o * a // 4, length=a // (1 if o == 0 else 4)) for a in [self.s.stride * self.s.size.height] for o in ((0, 4, 5) if self.bpp == 1 else (0,))]))
         return 4
 
     def request(self, cookie):
@@ -56,8 +57,9 @@ class Library:
             time.sleep(1 / self.rate)
             if self.queue:
                 r = self.queue.pop(0); shot = time.clock_gettime_ns(time.CLOCK_BOOTTIME) - 20_000_000; self.k += 1
-                row = bytes([self.k % 200, 128] if self.bpp == 2 else [self.k % 200]) * self.s.size.width + b"\xff" * self.pad
-                os.pwrite(next(iter(r.buffers.values())).planes[0].fd, row * self.s.size.height, 0)
+                y, (u, v), w, h = self.k % 200, self.chroma, self.s.size.width, self.s.size.height; end = b"\xff" * self.pad
+                rows = (bytes([y, u, y, v]) * (w // 2) + end) * h if self.bpp == 2 else (bytes([y]) * w + end) * h + b"".join((bytes([c]) * (w // 2) + end[:self.pad // 2]) * (h // 2) for c in (u, v))
+                os.pwrite(next(iter(r.buffers.values())).planes[0].fd, rows, 0)
                 r.status = "ok"; r.metadata = {self.controls.SensorTimestamp: shot, self.controls.ScalerCrop: N(width=self.cut)}
                 with self.lock:
                     self.done.append(r)

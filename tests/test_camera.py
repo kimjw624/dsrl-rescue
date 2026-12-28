@@ -77,3 +77,24 @@ def test_reading_the_camera():
     c.close()
     with pytest.raises(RuntimeError, match="does not offer"):
         PiCamera((820, 616), lib=Library(("NV21",)))
+
+
+def test_colour_pictures():
+    from dsrl_rescue_camera.pi_camera import PiCamera
+    from fake_libcamera import Library
+    for formats in (("YUV420",), ("YUYV",)):
+        c = PiCamera((820, 616), lib=Library(formats, chroma=(100, 220)), colour=True, colour_gains=(1.8, 1.4))
+        g, age = c.newest(); assert g.shape == (616, 820, 3) and np.ptp(g.reshape(-1, 3), axis=0).max() <= 1 and 0.015 < age < 0.3
+        assert g[0, 0, 2] > 100 > g[0, 0, 0] and c.cam is not None; c.close()                       # red, everywhere the same
+
+
+def test_distance_from_colour():
+    from draw_pillar import Scene
+    from dsrl_rescue_camera import colour
+    rng = np.random.default_rng(0); S = Scene(TRUE, v.FULL)
+    for d, at in ((1.5, 0.2), (3.0, -0.3), (5.0, 0.35)):
+        q = colour.find(S.picture([(d, at, 0.4, -0.8, 0.5)], rng), TRUE, 0.4)
+        assert len(q) == 1 and q[0].whole and abs(q[0].distance - d) < 0.03 * d
+        assert np.linalg.norm(q[0].p - d * np.array([np.cos(at), np.sin(at)])) < 0.03 * d
+    cut = colour.find(S.picture([(2.0, 0.55, 0.4, -0.8, 0.5)], rng), TRUE, 0.4)                      # half outside the picture: seen, but marked
+    assert len(cut) == 1 and not cut[0].whole

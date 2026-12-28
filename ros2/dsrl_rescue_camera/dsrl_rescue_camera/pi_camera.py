@@ -1,4 +1,4 @@
-"""Pictures straight from the Raspberry Pi's camera, brightness only, through the camera library that scripts/build_libcamera.sh builds.
+"""Pictures straight from the Raspberry Pi's camera, brightness only or in colour, through the camera library that scripts/build_libcamera.sh builds.
 
 Neither camera_ros nor Ubuntu's own library gives pictures with a camera v2 on a Pi 4 (December 2026; why: scripts/build_libcamera.sh). Reading the
 camera here also saves passing 4 MB pictures between programs, and gives the moment a picture was taken."""
@@ -39,9 +39,10 @@ def library():
 
 
 class PiCamera:
-    """newest() waits for the next picture and returns (brightness, seconds since it was taken). Older pictures are skipped."""
+    """newest() waits for the next picture and returns (brightness, seconds since it was taken). Older pictures are skipped.
+    colour: pictures with blue, green, red instead (as OpenCV wants them). colour_gains (red, blue): fixed, else the camera adjusts them by itself."""
 
-    def __init__(self, size=(1640, 1232), rate=15.0, exposure_us=0, gain=4.0, lib=None) -> None:
+    def __init__(self, size=(1640, 1232), rate=15.0, exposure_us=0, gain=4.0, lib=None, colour=False, colour_gains=None) -> None:
         self.lib = L = lib or library(); self.cm = L.CameraManager.singleton()
         found = self.cm.cameras
         if not found:
@@ -59,12 +60,17 @@ class PiCamera:
         self.alloc = L.FrameBufferAllocator(self.cam); self.alloc.allocate(self.stream)
         self.maps, self.requests = {}, []
         for i, b in enumerate(self.alloc.buffers(self.stream)):
-            p = b.planes[0]; n = self.stride * size[1]; page = p.offset // mmap.PAGESIZE * mmap.PAGESIZE
+            p = b.planes[0]; n = self.stride * size[1] * (3 if colour and f == "YUV420" else 2) // 2; page = p.offset // mmap.PAGESIZE * mmap.PAGESIZE
             m = mmap.mmap(p.fd, p.offset - page + n, mmap.MAP_SHARED, mmap.PROT_READ, offset=page)
-            self.maps[i] = np.frombuffer(m, np.uint8, n, p.offset - page).reshape(size[1], self.stride)
+            self.maps[i] = np.frombuffer(m, np.uint8, n, p.offset - page)
+            if n > self.stride * size[1] and [(q.fd, q.offset) for q in b.planes[1:]] not in ([], [(p.fd, p.offset + self.stride * size[1] * k // 4) for k in (4, 5)]):
+                raise RuntimeError(f"the colour planes are not where they are expected: {[(q.fd, q.offset, q.length) for q in b.planes]}, stride {self.stride}")
             r = self.cam.create_request(i); r.add_buffer(self.stream, b); self.requests.append(r)
         C, us = L.controls, int(1e6 / rate); k = {C.FrameDurationLimits: (us, us)}
         k |= {C.AeEnable: False, C.ExposureTime: int(exposure_us), C.AnalogueGain: float(gain)} if exposure_us else {C.AeEnable: True}
+        if colour_gains:
+            k |= {C.AwbEnable: False, C.ColourGains: tuple(float(g) for g in colour_gains)}
+        self.colour = colour
         self.cam.start(k)
         for r in self.requests:
             self.cam.queue_request(r)
@@ -83,12 +89,20 @@ class PiCamera:
                 if not done:
                     continue
                 r = done[-1]; self.taken += len(done); self.skipped += len(done) - 1
-                a = self.maps[r.cookie]; g = (a[:, :self.size[0]] if self.format == "YUV420" else a[:, 0:2 * self.size[0]:2]).copy()
+                w, h = self.size; a = self.maps[r.cookie]; y = a[:self.stride * h].reshape(h, self.stride)
+                if self.colour:
+                    g = (np.concatenate([y[:, :w].ravel()] + [a[self.stride * h * k // 4:][:self.stride * h // 4].reshape(h // 2, -1)[:, :w // 2].ravel() for k in (4, 5)])
+                         if self.format == "YUV420" else y[:, :2 * w].copy())
+                else:
+                    g = (y[:, :w] if self.format == "YUV420" else y[:, 0:2 * w:2]).copy()
                 meta = {k.name: v for k, v in r.metadata.items()}; self.info = meta
                 shot = meta.get("SensorTimestamp") or next(iter(r.buffers.values())).metadata.timestamp           # [ns] since the start of the computer
                 age = time.clock_gettime(time.CLOCK_BOOTTIME) - 1e-9 * shot
                 for q in done:
                     q.reuse(); self.cam.queue_request(q)
+            if self.colour:
+                import cv2
+                g = cv2.cvtColor(g.reshape(h * 3 // 2, w), cv2.COLOR_YUV2BGR_I420) if self.format == "YUV420" else cv2.cvtColor(g.reshape(h, w, 2), cv2.COLOR_YUV2BGR_YUY2)
             return g, age
 
     @property

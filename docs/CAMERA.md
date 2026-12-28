@@ -4,7 +4,7 @@ A Raspberry Pi camera v2 sees colour only. An obstacle with a printed ArUco mark
 *d ≈ f L / s*, with *L* the side of the marker, *s* its side in the picture [px] and *f* the focal length [px], about 1280 for the
 camera v2 at 1640 x 1232. The calibration measures *f* and the distortion of your camera.
 
-The marker finder does not talk to PX4 or to the controller yet. Nothing here can move the vehicle.
+The programs for the camera do not talk to PX4 or to the controller yet. Nothing here can move the vehicle.
 
 ## Steps
 
@@ -70,5 +70,10 @@ Larger markers: `python3 scripts/print_sheets.py --marker 220 --paper A3`, or 30
 ## Tested
 
 With drawn pictures of a known camera, on OpenCV 4.6, 4.12 and 5.0: the calibration finds its focal length within 1 px and its centre within 1 px, distances at 1 to 4 m
-are right within 1.5 %. With a real camera: not yet. The library builds on Ubuntu 24.04 for x86 and ARM; reading
+are right within 1.5 %. The library builds on Ubuntu 24.04 for x86 and ARM; reading
 the camera was tested against a simulated library with the same interface.
+
+With the real camera v2 on a Pi 4B (2026-12-28): pictures, marker finder and calibration work. 33 of 36 pictures used, focal length 1275 ± 4 px, centre (808, 574), distortion 0.153 / −0.278,
+error at the corners 0.37 px, and 0.42 px on pictures that were left out. **Not measured yet:** distances against a tape measure, pictures per second and delay on the Pi, blur in flight, colour pictures on the Pi.
+
+Obstacles found by their colour instead of a marker: [HANDOVER_COLOUR.md](HANDOVER_COLOUR.md). What the controller does with a limited view: [LIMITED_VIEW.md](LIMITED_VIEW.md).

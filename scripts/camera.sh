@@ -6,6 +6,7 @@
 #   camera.sh run [marker:=0.160 ...]    camera and marker finder; Ctrl-C ends it. Every option: ros2/dsrl_rescue_camera/launch/camera.launch.py
 #   camera.sh calibrate                  while `run` is going: calibration with the printed board
 #   camera.sh tape 2.0 [--id 3]          while `run` is going: compare a distance with a tape measure
+#   camera.sh colour 0.40                instead of `run`: distances of red things 0.40 m wide, from their width in the picture (example, colour.py)
 #   camera.sh pack                       everything measured so far into ~/dsrl_camera.tar.gz
 # On the laptop:
 #   camera.sh view <Pi's address>        RViz, in the container px4sitl (CONTAINER=... if it is called otherwise)
@@ -23,10 +24,11 @@ case "$DO" in
   run) ros; exec ros2 launch dsrl_rescue_camera camera.launch.py "$@" ;;
   calibrate) ros; exec "$(ros2 pkg prefix dsrl_rescue_camera)/lib/dsrl_rescue_camera/calibrate" ;;
   tape) ros; exec "$(ros2 pkg prefix dsrl_rescue_camera)/lib/dsrl_rescue_camera/tape" "$@" ;;
+  colour) ros; exec python3 -m dsrl_rescue_camera.colour "$@" ;;
   pack) tar -C "$HOME" -czf "$HOME/dsrl_camera.tar.gz" dsrl_camera && echo "$HOME/dsrl_camera.tar.gz" ;;
   view)
     PI=${1:-}; C=${CONTAINER:-px4sitl}
-    [ -n "$PI" ] || { echo "which address has the Pi? camera.sh view 192.168.0.144"; exit 1; }
+    [ -n "$PI" ] || { echo "which address has the Pi? camera.sh view 192.168.0.10"; exit 1; }
     docker inspect "$C" > /dev/null 2>&1 || { echo "no container $C on this computer: this command is for the laptop, outside the container"; exit 1; }
     [ "$(docker inspect -f '{{.State.Running}}' "$C")" = true ] || docker start "$C" > /dev/null || exit 1
     xhost +local: > /dev/null 2>&1 || true
@@ -36,5 +38,5 @@ case "$DO" in
       echo "The laptop does not hear the camera. Is 'camera.sh run' going on the Pi? Are both in the same Wi-Fi (ping $PI)? RViz opens anyway and shows it once it is there."
     fi
     exec "${IN[@]}" -it "$C" bash -c '. /opt/ros/jazzy/setup.bash; exec rviz2 -d /tmp/camera.rviz' ;;
-  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
