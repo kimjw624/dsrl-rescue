@@ -1,0 +1,68 @@
+# Camera: positions of obstacles with a marker
+
+A Raspberry Pi camera v2 sees colour only. An obstacle with a printed ArUco marker of known size gives its distance:
+*d ≈ f L / s*, with *L* the side of the marker, *s* its side in the picture [px] and *f* the focal length [px], about 1359 for the
+camera v2 at 1640 x 1232. The calibration measures *f* and the distortion of your camera.
+
+The marker finder does not talk to PX4 or to the controller yet. Nothing here can move the vehicle.
+
+## Steps
+
+`<Pi>` is the address of the Raspberry Pi. All commands are for the laptop, outside the container.
+
+1. **Attach the camera with the Pi switched off.** Then install and check, one command, ends with PASS:
+   ```bash
+   ssh -t jay@<Pi> '~/dsrl-rescue/scripts/camera_setup.sh'
+   ```
+2. **Print** [the calibration board](print/calibration_board_A4.pdf) and [the markers](print/markers_160mm_A4.pdf) at 100 % ("actual size").
+   Tape the board flat on something stiff. Measure the black square of a marker with a ruler.
+3. **Start the camera** and leave it running:
+   ```bash
+   ssh -t jay@<Pi> '~/dsrl-rescue/scripts/camera.sh run marker:=0.160'
+   ```
+4. **Look at it in RViz**, in a second terminal. Hold a marker in front of the camera:
+   ```bash
+   ~/dsrl-rescue/scripts/camera.sh view <Pi>
+   ```
+5. **Calibrate**, in a third terminal. Hold the board 0.4 to 1 m in front of the camera, still for a moment, then move on: all corners of the
+   picture, near and far, tilted. It says what is missing and ends by itself with GOOD:
+   ```bash
+   ssh -t jay@<Pi> '~/dsrl-rescue/scripts/camera.sh calibrate'
+   ```
+6. **Compare with a tape measure**, from the lens to the middle of the marker, for example at 1, 2, 3 and 4 m:
+   ```bash
+   ssh -t jay@<Pi> '~/dsrl-rescue/scripts/camera.sh tape 1.0'
+   ```
+   `ok` means within 3 cm or 3 %, whichever is larger.
+7. **Fetch the results:**
+   ```bash
+   ssh jay@<Pi> '~/dsrl-rescue/scripts/camera.sh pack' && scp jay@<Pi>:dsrl_camera.tar.gz ~/Downloads/
+   ```
+
+Without a camera: `camera.sh run fake:=true` draws three markers at 2.00 m, 3.00 m and one that moves; with `scene:=board` the calibration board.
+
+## If something is wrong
+
+| You see | Do |
+|---|---|
+| `no camera v2` | Pi off, seat the cable again at both ends, socket CAMERA (not DISPLAY). Certainly right? `camera_setup.sh --overlay`, then reboot |
+| RViz stays empty | is step 3 running? same Wi-Fi? Some networks block traffic between their devices: use a phone hotspot or a cable |
+| the picture is upside down | turn the camera; the cable leaves it at the bottom |
+| `board not seen` | more light, whole board in the picture, 0.4 to 1 m away |
+| all distances wrong by the same share | the black square is not as large as `marker:=` says: measure it again |
+| fewer than 5 pictures/s | `size:=half`: four times fewer pixels, reaches half as far |
+| markers lost when the camera moves | more light, or a short fixed exposure: `exposure:=4000 gain:=4.0` |
+
+## What comes out
+
+`/camera/markers` (`visualization_msgs/MarkerArray`, namespace `seen`): the marker's number and the position of its centre in the frame `camera`, x forward,
+y left, z up [m]. Numbers 0 to 29 are for obstacles, 30 to 46 are the board's. The calibration is in `~/dsrl_camera/calibration.yaml`, in ROS's usual format.
+
+Only the marker finder reads the full pictures (4 MB each). Every further reader costs the Pi 60 MB/s: look at `/camera/view/compressed` instead.
+
+Larger markers: `python3 scripts/print_sheets.py --marker 220 --paper A3`, or 300 on A2.
+
+## Tested
+
+With drawn pictures of a known camera, on OpenCV 4.6, 4.12 and 5.0: the calibration finds its focal length within 1 px and its centre within 1 px, distances at 1 to 4 m
+are right within 1.5 %. With a real camera: not yet.
