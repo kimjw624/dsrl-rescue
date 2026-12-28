@@ -57,13 +57,13 @@ def finish(col) -> int:
     HOME.mkdir(parents=True, exist_ok=True)
     n = max(len(i) for i, _ in col.views); pad = lambda a: np.concatenate([a, np.full((n - len(a),) + a.shape[1:], np.nan)])
     np.savez_compressed(HOME / "calibration_views.npz", size=col.size, ids=np.stack([pad(i.astype(float)) for i, _ in col.views]), px=np.stack([pad(p) for _, p in col.views]))
-    print(f"  focal length {f:.1f} px (data sheet {f0:.0f}), uncertain by {r.f_std:.1f} px\n  centre {r.camera.K[0, 2]:.0f}, {r.camera.K[1, 2]:.0f} px; distortion {np.round(r.camera.dist[:2], 3).tolist()}\n"
+    print(f"  focal length {f:.1f} px (usual for a camera v2: {f0:.0f}), uncertain by {r.f_std:.1f} px\n  centre {r.camera.K[0, 2]:.0f}, {r.camera.K[1, 2]:.0f} px; distortion {np.round(r.camera.dist[:2], 3).tolist()}\n"
           f"  corner error {r.rms:.2f} px, on pictures left out of the fit {r.check:.2f} px; {r.dropped} blurred pictures dropped")
     s = col.size[0] / FULL[0]; bad = []
     if r.check > 1.0 * max(s, 0.5):
         bad.append("the corners fit badly: is the board flat, the light good, the board held still?")
-    if abs(f / f0 - 1) > 0.06:
-        bad.append("the focal length is far from the data sheet's: is this a camera v2, and are the pictures tilted enough?")
+    if abs(f / f0 - 1) > 0.08:
+        bad.append("the focal length is far from the usual one: is this a camera v2, and are the pictures tilted enough?")
     if r.f_std > 0.004 * f:
         bad.append("the focal length is uncertain: more tilted pictures, some of them close")
     if bad:

@@ -12,7 +12,7 @@ import yaml
 
 DICT = cv2.aruco.DICT_4X4_50
 FULL = (1640, 1232)                                  # camera v2: largest picture that shows the whole view and is fast
-F_NOMINAL = 1640 / 2 / np.tan(np.radians(62.2 / 2))  # 1359 px at 1640, from the data sheet's 62.2 deg
+F_NOMINAL = 1283.0                                   # usual for a camera v2 at 1640: 1281 and 1288 in raspicam_node, 1275 ours. The data sheet's 62.2 deg would be 1359
 HOME = Path.home() / "dsrl_camera"                   # calibration and measurements go here
 
 
@@ -197,9 +197,9 @@ class Collector:
         thin = [words[r][c] for r in range(3) for c in range(3) if self.cover[r, c] < 24]
         if thin:
             out.append("move the board to the " + ", ".join(thin[:3]) + " of the picture")
-        for j, a, b in ((3, "the left or right side", "left-right"), (4, "the top or bottom", "up-down")):
+        for j, edge in ((3, "short"), (4, "long")):
             if min((k[:, j] > 0.12).sum(), (k[:, j] < -0.12).sum()) < 3:
-                out.append(f"turn {a} of the board towards the camera, both ways ({b} tilt)")
+                out.append(f"close to the camera, tilt one {edge} edge of the board towards it, then the other one")
         if not out and len(self.views) < self.WANT:
             out.append("more views, near and far, tilted")
         return out

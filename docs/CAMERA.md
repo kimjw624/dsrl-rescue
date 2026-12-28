@@ -1,7 +1,7 @@
 # Camera: positions of obstacles with a marker
 
 A Raspberry Pi camera v2 sees colour only. An obstacle with a printed ArUco marker of known size gives its distance:
-*d ≈ f L / s*, with *L* the side of the marker, *s* its side in the picture [px] and *f* the focal length [px], about 1359 for the
+*d ≈ f L / s*, with *L* the side of the marker, *s* its side in the picture [px] and *f* the focal length [px], about 1280 for the
 camera v2 at 1640 x 1232. The calibration measures *f* and the distortion of your camera.
 
 The marker finder does not talk to PX4 or to the controller yet. Nothing here can move the vehicle.

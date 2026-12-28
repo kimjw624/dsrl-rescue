@@ -66,7 +66,7 @@ class Markers(Node):
         except OSError:
             if self.cam is None:
                 self.cam = Camera.nominal()
-                self.get_logger().warning("not calibrated yet: distances from the data sheet's view angle, a few per cent off")
+                self.get_logger().warning("not calibrated yet: distances from the usual values of a camera v2, a few per cent off")
 
     def from_topic(self, m: Image) -> None:
         self.picture(to_gray(m.data, m.width, m.height, m.step, m.encoding), m.header.stamp)
