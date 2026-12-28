@@ -1,0 +1,715 @@
+% Theory of DSRL-Rescue, slides. Build: latexmk -pdf dsrl_theory.tex   (needs the folder fig/)
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[scaled=0.94]{helvet}
+\usefonttheme[onlymath]{serif}
+\usepackage{amsmath,amssymb,bm,booktabs,array}
+\usepackage{tikz,pgfplots}
+\pgfplotsset{compat=1.16}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing,backgrounds,shapes.geometric}
+
+% ---------------------------------------------------------------- look
+\definecolor{navy}{HTML}{003462}\definecolor{blue2}{HTML}{004D80}\definecolor{cyan2}{HTML}{0091E0}
+\definecolor{tint}{HTML}{F0F4F9}\definecolor{ink}{HTML}{22303C}\definecolor{soft}{HTML}{6B7A88}
+\definecolor{ok}{HTML}{1E8A55}\definecolor{no}{HTML}{C8412F}\definecolor{warm}{HTML}{E08A1E}\definecolor{leaf}{HTML}{3E6B4B}
+\setbeamercolor{normal text}{fg=ink}\setbeamercolor{frametitle}{fg=blue2}\setbeamercolor{structure}{fg=blue2}
+\setbeamercolor{block title}{fg=blue2,bg=tint}\setbeamercolor{block body}{fg=ink,bg=tint}
+\setbeamercolor{alerted text}{fg=cyan2}\setbeamercolor{page number in head/foot}{fg=soft}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}\setbeamerfont{block title}{size=\normalsize,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}\setbeamertemplate{blocks}[rounded]
+\setbeamertemplate{itemize item}{\color{cyan2}\raisebox{0.15ex}{\footnotesize$\blacktriangleright$}}
+\setbeamertemplate{frametitle}{\vspace{0.42cm}\insertframetitle\par\vspace{0.10cm}}
+\setbeamertemplate{footline}{\hfill\usebeamerfont{page number in head/foot}\color{soft}\insertframenumber\hspace{0.45cm}\vspace{0.28cm}}
+\setbeamersize{text margin left=0.85cm,text margin right=0.85cm}
+\newcommand{\divider}[2]{{\setbeamercolor{background canvas}{bg=navy}\begin{frame}[plain]\vfill{\color{white}\Huge\bfseries #1}\par\vspace{0.35cm}{\color{white!75!navy}\large #2}\vfill\end{frame}}}
+\newcommand{\hd}[1]{\leavevmode\textcolor{blue2}{\textbf{#1}}}
+\newcommand{\sm}[1]{\leavevmode{\small\color{soft}#1}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% ---------------------------------------------------------------- symbols
+\newcommand{\norm}[1]{\lVert #1\rVert}
+\newcommand{\dhat}{\hat d}\newcommand{\wbar}{\bar w}\newcommand{\eps}{\varepsilon}\newcommand{\Dt}{\Delta t}
+\DeclareMathOperator{\sat}{sat}\DeclareMathOperator{\dist}{dist}
+\newcommand{\utask}{u_{\mathrm{task}}}
+
+% ---------------------------------------------------------------- drawing
+\tikzset{>=Latex,every node/.style={font=\small},
+ box/.style={draw=blue2,fill=tint,rounded corners=3pt,align=center,minimum height=1.05cm,inner xsep=6pt,line width=0.7pt},
+ tree/.style={leaf},hiddentree/.style={leaf,densely dashed,line width=1pt},seen/.style={cyan2!16},flown/.style={navy,line width=1.1pt},
+ good/.style={ok,line width=1.3pt},bad/.style={no,line width=1.3pt,densely dashed},
+ dim/.style={soft,line width=0.6pt,<->},lab/.style={font=\footnotesize,text=ink}}
+\newcommand{\drone}{\draw[navy,line width=1.1pt](-0.30,-0.30)--(0.30,0.30)(-0.30,0.30)--(0.30,-0.30);
+ \foreach\a in{45,135,225,315}\draw[navy,fill=white,line width=0.8pt](\a:0.42)circle(0.17);\fill[navy](0,0)circle(0.11);\fill[navy](0.10,-0.07)--(0.34,0)--(0.10,0.07)--cycle;}
+\newcommand{\fan}{\fill[warm,opacity=0.18](0,0)--(31.9:6)arc(31.9:-32.7:6)--cycle;\draw[warm,line width=0.6pt](31.9:6)--(0,0)--(-32.7:6);}
+
+\title{DSRL-Rescue}
+\begin{document}
+
+% ================================================================= title
+{\setbeamercolor{background canvas}{bg=navy}
+\begin{frame}[plain]
+\vfill{\color{white}\fontsize{30}{34}\selectfont\bfseries DSRL-Rescue\par}\vspace{0.25cm}
+{\color{white}\Large One safety filter for delay, disturbance and obstacles\par}\vspace{0.9cm}
+{\color{white!75!navy}\normalsize Theory of the method\par\vspace{0.15cm}Jungwon Kim\par\vspace{0.08cm}Aerospace Engineering, Seoul National University\par\vspace{0.08cm}December 2026\par}\vfill
+\end{frame}}
+
+% ================================================================= 1 problem
+\begin{frame}{The problem}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.57\textwidth}
+\begin{tikzpicture}[scale=0.68]
+\fill[tint,rounded corners=4pt](-1.1,-2.9)rectangle(10.8,3.0);
+\foreach\x/\y/\r in{3.0/0.45/0.5,5.6/-1.4/0.42,7.4/1.35/0.5,2.4/-1.9/0.38}\fill[tree](\x,\y)circle(\r);
+\fill[no](5.4,1.9)circle(0.34);\draw[no,->,line width=1.2pt](5.4,1.5)--(5.4,0.35);
+\draw[flown,dashed,->](0.6,0)..controls(1.8,-0.2)and(2.2,-0.85)..(3.4,-0.75)..controls(5,-0.55)and(6.2,-0.15)..(9.2,0);
+\begin{scope}\drone\end{scope}
+\node[star,star points=5,star point ratio=2.2,fill=warm,inner sep=2.2pt]at(9.7,0){};\node[lab]at(9.7,-0.62){target};
+\node[lab,no,anchor=east]at(4.95,2.3){moving obstacle};\node[lab,leaf,anchor=west]at(6.15,-1.4){fixed obstacle};
+\foreach\y in{-2.45,-2.15,-1.85}\draw[cyan2,->,line width=0.9pt](-0.8,\y)--(0.3,\y);\node[lab,cyan2]at(-0.15,-1.45){wind};
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.41\textwidth}
+\hd{Reach the target, touch nothing}\par\medskip
+Three things stand in the way:
+\begin{itemize}\setlength{\itemsep}{7pt}
+\item \textbf{Delay.} A command acts only $D\approx0.12$\,s after it is sent.
+\item \textbf{Disturbance.} Wind and model errors push the drone by an unknown $d(t)$.
+\item \textbf{Obstacles.} Some are fixed, some move.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+% ================================================================= 2 idea
+\begin{frame}{The idea}
+\begin{center}
+\begin{tikzpicture}[node distance=0.75cm]
+\node[box,minimum width=3.0cm](task){\textbf{Task policy}\\\footnotesize where to go};
+\node[box,minimum width=4.6cm,right=1.5cm of task,fill=cyan2!12,draw=cyan2,line width=1.2pt](fil){\textbf{Safety filter}\\\footnotesize ``Is there still a safe way out\\\footnotesize if I do this for 40\,ms?''};
+\node[box,minimum width=2.6cm,right=1.5cm of fil](px){\textbf{PX4}\\\footnotesize thrust, body rates};
+\draw[->,line width=1pt](task)--node[above]{$\utask$}(fil);\draw[->,line width=1pt](fil)--node[above]{$u$}(px);
+\node[lab,above=0.55cm of fil](ob){obstacles, state, wind estimate};\draw[->,soft](ob)--(fil);
+\end{tikzpicture}
+\end{center}
+\vspace{0.7cm}
+\begin{columns}[t,onlytextwidth]
+\begin{column}{0.31\textwidth}\hd{Yes}\par\smallskip The task command passes unchanged.\end{column}
+\begin{column}{0.31\textwidth}\hd{Only partly}\par\smallskip The filter mixes in an escape, as little as needed.\end{column}
+\begin{column}{0.31\textwidth}\hd{No}\par\smallskip The drone flies the escape that was checked before.\end{column}
+\end{columns}
+\end{frame}
+
+% ================================================================= 3 model
+\begin{frame}{Model}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.53\textwidth}
+State $x=(p,v,q)$, command $u=(a_T,\omega)$:
+\[
+\begin{aligned}
+\dot p&=v\\
+\dot v&=a_T\,z_B(q)-g\,e_3+d\\
+\dot q&=\tfrac12\,q\otimes(0,\omega)
+\end{aligned}
+\]
+The only thing we assume about the push:
+\[
+\norm{\dot d}\le\delta_v
+\]
+\sm{It may be strong, but it must not change too fast.}
+\end{column}
+\begin{column}{0.45\textwidth}
+\renewcommand{\arraystretch}{1.28}
+\begin{tabular}{@{}ll@{}}\toprule
+$p,\ v,\ q$ & position, velocity, attitude\\
+$a_T$ & thrust acceleration\\
+$\omega$ & body rates\\
+$z_B(q)$ & thrust direction\\
+$d$ & push: wind, model error\\
+$D$ & delay of a command\\
+$r_d$ & radius of the drone, 0.52\,m\\ \bottomrule
+\end{tabular}
+\end{column}
+\end{columns}
+\end{frame}
+
+\divider{Delay and disturbance}{Predict where the commands will act, and know how old the information is}
+
+% ================================================================= 4 observer
+\begin{frame}{Step 1: estimate the push}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.50\textwidth}
+Compare the measured velocity with the one the model expects:
+\[
+\dhat=\lambda_o\,(v-\xi),\qquad
+\dot\xi=a_T(t-D)\,z_B-g\,e_3+\dhat
+\]
+Error $e_d=d-\dhat$:
+\[
+\dot e_d=-\lambda_o e_d+\dot d
+\ \ \Rightarrow\ \
+\boxed{\ \norm{e_d}\le\frac{\delta_v}{\lambda_o}\ }
+\]
+\begin{itemize}
+\item The thrust has to be the one that \emph{acts now}: the command sent $D$ ago.
+\item The estimate is like the true push, seen $1/\lambda_o$ late.
+\end{itemize}
+\end{column}
+\begin{column}{0.47\textwidth}
+\begin{tikzpicture}
+\begin{axis}[width=7.2cm,height=5.2cm,axis lines=left,xlabel={time},ylabel={push},xtick=\empty,ytick=\empty,xmin=0,xmax=10.6,ymin=0,ymax=3.1,clip=false,every axis plot/.append style={line width=1.4pt},label style={font=\small}]
+\addplot[navy,domain=0:10,samples=80]{0.6+0.2*x};\addplot[cyan2,domain=0:10,samples=80]{0.6+0.2*x-0.36*(1-exp(-x/1.8))};
+\node[navy,font=\small,anchor=south east]at(axis cs:7.6,2.2){$d(t)$};\node[cyan2,font=\small,anchor=north west]at(axis cs:7.7,1.75){$\dhat(t)$};
+\draw[<->,soft,line width=0.8pt](axis cs:3.55,0.96)--(axis cs:5.35,0.96)node[midway,below,font=\footnotesize,text=ink]{$1/\lambda_o$};\draw[soft,densely dotted](axis cs:3.55,0.96)--(axis cs:3.55,1.31)(axis cs:5.35,0.96)--(axis cs:5.35,1.35);
+\end{axis}
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\end{frame}
+
+% ================================================================= 5 predictor
+\begin{frame}{Step 2: jump over the delay}
+\begin{center}
+\begin{tikzpicture}[xscale=1.15]
+\draw[->,soft,line width=0.9pt](-0.3,0)--(11.4,0)node[right,lab]{time};
+\fill[tint](2,-0.16)rectangle(5.2,0.16);\foreach\x in{2,2.53,3.06,3.59,4.12,4.65}\draw[blue2,fill=cyan2!25,line width=0.6pt](\x,-0.16)rectangle(\x+0.53,0.16);
+\draw[navy,line width=1.2pt](2,-0.3)--(2,0.3)(5.2,-0.3)--(5.2,0.3);
+\node[below,lab]at(2,-0.3){now, $t$};\node[below,lab]at(5.2,-0.3){$t+D$};
+\node[lab,align=center]at(3.6,-0.75){already sent,\\cannot be changed};
+\node[lab,align=center]at(8.4,-0.62){the command sent now acts from here on};
+\draw[->,navy,line width=1.2pt](2,0.45)..controls(2.6,1.55)and(4.6,1.55)..(5.2,0.45)node[midway,above]{simulate};
+\node[lab,navy]at(1.55,0.65){$x(t)$};\node[lab,navy]at(5.9,0.65){$z(t)$};
+\end{tikzpicture}
+\end{center}
+\vspace{-0.1cm}
+\[
+z(t)=\Phi_D\big(x(t);\ \text{commands sent in }[t-D,t],\ \dhat(t)\big)\ \approx\ x(t+D)
+\]
+\begin{block}{Lemma: a delay is an older push}
+The predicted state $z$ follows the model \emph{without} delay, only the push is known a little less well:
+\[
+\dot v_z=a_T(t)\,z_B-g\,e_3+\dhat+w,\qquad \norm{w}\le\delta_v\Big(\frac1{\lambda_o}+D\Big)
+\]
+\end{block}
+\end{frame}
+
+% ================================================================= 6 age
+\begin{frame}{Key point: one clock for all uncertainty}
+\begin{center}
+\begin{tikzpicture}[xscale=1.0]
+\fill[cyan2!45](0,0)rectangle(3.6,0.62);\fill[warm!55](3.6,0)rectangle(5.2,0.62);\fill[blue2!35](5.2,0)rectangle(11.4,0.62);
+\node at(1.8,0.31){$1/\lambda_o$};\node at(4.4,0.31){$D$};\node at(8.3,0.31){$\tau$};
+\node[lab]at(1.8,-0.3){observer};\node[lab]at(4.4,-0.3){delay};\node[lab]at(8.3,-0.3){look-ahead along the plan};
+\draw[decorate,decoration={brace,amplitude=6pt},soft,line width=0.9pt](0,0.8)--(11.4,0.8)node[midway,above=6pt]{age of what we know about the push};
+\end{tikzpicture}
+\end{center}
+\vspace{0.1cm}
+The push changes by at most $\delta_v$ per second of age. Unknown at look-ahead $\tau$:
+\[
+\boxed{\ \wbar(\tau)=w_0+\delta_v\Big(\frac1{\lambda_o}+D+\tau\Big)\ }
+\]
+\begin{columns}[t,onlytextwidth]
+\begin{column}{0.46\textwidth}\hd{Our values}\par\smallskip $w_0=0.10$, $\delta_v=0.20$, $\lambda_o=2$, $D=0.12$:\\ $\wbar$ grows from 0.22 to 0.43\,m/s$^2$ in one second.\end{column}
+\begin{column}{0.48\textwidth}\hd{Why it matters}\par\smallskip Delay, wind and prediction are no longer three problems. They add up to one number.\end{column}
+\end{columns}
+\end{frame}
+
+\divider{The certificate}{Simulate a way out, and check it with a margin that grows with age}
+
+% ================================================================= 7 candidates
+\begin{frame}{Step 3: candidates}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.53\textwidth}
+\begin{tikzpicture}[scale=1.86]
+\begin{scope}\clip[rounded corners=4pt](-0.45,-1.40)rectangle(3.52,1.40);\fill[tint](-0.45,-1.40)rectangle(3.52,1.40);
+\draw[no,densely dotted,line width=1pt,fill=no!7](3.05,-0.15)circle(0.87);\fill[tree](3.05,-0.15)circle(0.30);
+\input{fig/escapes}
+\begin{scope}[scale=0.62]\drone\end{scope}\end{scope}
+\draw[->,navy,line width=1.2pt](0.33,0.52)--(0.95,0.52)node[midway,above,lab]{1.7\,m/s};
+\node[lab,white]at(3.05,-0.15){tree};
+\node[lab,no,align=center]at(1.95,1.05){rejected};\node[lab,ok]at(0.62,-0.72){accepted};
+\draw[no,->](1.95,0.93)--(1.45,0.0);\draw[ok,->](0.72,-0.62)--(0.93,-0.27);
+\end{tikzpicture}\par
+\sm{Six escapes simulated by our code (1\,s, from above). Dotted: no-go zone for the drone's centre.}
+\end{column}
+\begin{column}{0.45\textwidth}
+Mix the task with an escape $\pi_j$ for one step (40\,ms), then only escape:
+\[
+u_0=\sat\big(\lambda\,\utask+(1-\lambda)\,\pi_j(z)\big)
+\]
+\begin{itemize}\setlength{\itemsep}{5pt}
+\item share $\lambda\in\{1,\tfrac34,\tfrac12,\tfrac14,0\}$
+\item 6 escapes: three lead \emph{away} from the danger, three lead \emph{past} it
+\item 30 candidates per step (on the Raspberry Pi 9, taking turns)
+\end{itemize}
+\medskip
+Each one is \alert{simulated for 1\,s} from the predicted state $z$.
+\end{column}
+\end{columns}
+\end{frame}
+
+% ================================================================= 8 certificate
+\begin{frame}{Step 4: the certificate}
+\begin{center}
+\begin{tikzpicture}[scale=0.92]
+\fill[tint,rounded corners=4pt](-0.8,-1.75)rectangle(13.6,2.75);
+\fill[tree](5.2,2.05)circle(0.5);\node[lab,leaf,anchor=west]at(5.85,2.15){$\phi(p)$: distance to the nearest tree};
+\fill[cyan2!30]plot[smooth]coordinates{(0.3,0.12)(1.9,0.18)(3.4,0.10)(5.1,-0.02)(6.8,-0.10)(8.2,-0.06)(9.5,0.04)}--plot[smooth]coordinates{(9.5,-0.76)(8.2,-0.80)(6.8,-0.74)(5.1,-0.52)(3.4,-0.30)(1.9,-0.12)(0.3,-0.12)}--cycle;
+\draw[ok,line width=1.6pt](0.3,0)..controls(1.6,0.1)and(2.4,0.0)..(3.4,-0.1)..controls(4.6,-0.22)and(5.6,-0.35)..(6.8,-0.42)..controls(7.8,-0.46)and(8.6,-0.42)..(9.4,-0.36);
+\draw[ok,densely dashed,line width=1.2pt,fill=ok!12](9.95,-0.33)circle(0.95);\fill[ok](9.95,-0.33)circle(0.07);
+\draw[dim](5.25,1.55)--(5.45,0.02);\node[lab,anchor=west]at(5.5,0.85){$\ge r_d+\mu+\eps_p$};
+\begin{scope}[scale=0.8]\drone\end{scope}
+\node[lab,cyan2]at(2.6,-0.85){tube: how far off we may be};\node[lab,ok,align=left,anchor=west]at(11.05,-0.33){hover here\\as long as\\needed};
+\end{tikzpicture}
+\end{center}
+\vspace{-0.05cm}
+\begin{columns}[t,onlytextwidth]
+\begin{column}{0.47\textwidth}
+\hd{1. Clear all the way}\par\smallskip
+At every time step $m$ of the plan:
+\[\phi(p_m)\ \ge\ r_d+\mu+\eps_p[m]\]
+\end{column}
+\begin{column}{0.49\textwidth}
+\hd{2. A safe ending}\par\smallskip
+The plan ends in a \textbf{hover} with enough free room, or slow enough to \textbf{brake} before every obstacle.
+\end{column}
+\end{columns}
+\end{frame}
+
+% ================================================================= 9 tube
+\begin{frame}{How wide is the tube?}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.50\textwidth}
+The drone \emph{tracks} the plan $(x_m,u_m)$:
+\[
+u=\sat\big(u_m-K\,(z\ominus x_m)\big)
+\]
+The tracking error is driven by what we do not know:
+\[
+e_{m+1}=(A-BK)\,e_m+\Dt\,w_m,\ \ \norm{w_m}\le\wbar
+\]
+Worst case, all pushes add up:
+\[
+\eps_p[m]=\sum_{j<m}\norm{G_{m,j}}\,\Dt\,\wbar(j\Dt)+\text{start error}
+\]
+\sm{$G_{m,j}$: effect at step $m$ of a push at step $j$, with each command held for two steps.}
+\end{column}
+\begin{column}{0.46\textwidth}
+\begin{tikzpicture}
+\begin{axis}[width=6.9cm,height=5.6cm,axis lines=left,xlabel={look-ahead $\tau$ [s]},ylabel={tube $\eps_p$ [m]},xmin=0,xmax=1.12,ymin=0,ymax=0.29,xtick={0,0.5,1},ytick={0,0.1,0.2},label style={font=\small},tick label style={font=\footnotesize},clip=false]
+\addplot[draw=none,fill=cyan2!22]coordinates{(0.00,0.061)(0.08,0.073)(0.16,0.087)(0.24,0.101)(0.32,0.116)(0.40,0.131)(0.48,0.146)(0.56,0.160)(0.64,0.172)(0.72,0.184)(0.80,0.195)(0.88,0.204)(0.96,0.213)(1.04,0.220)}\closedcycle;
+\addplot[cyan2,line width=1.6pt]coordinates{(0.00,0.061)(0.08,0.073)(0.16,0.087)(0.24,0.101)(0.32,0.116)(0.40,0.131)(0.48,0.146)(0.56,0.160)(0.64,0.172)(0.72,0.184)(0.80,0.195)(0.88,0.204)(0.96,0.213)(1.04,0.220)};
+\draw[soft,densely dashed,line width=0.9pt](axis cs:0,0.25)--(axis cs:1.08,0.25)node[pos=0.36,above,font=\footnotesize,text=ink]{while hovering: 0.25};
+\node[font=\footnotesize,anchor=north west]at(axis cs:0.03,0.055){6\,cm};\node[font=\footnotesize,anchor=north east]at(axis cs:1.05,0.205){22\,cm};
+\end{axis}
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\end{frame}
+
+% ================================================================= 10 moving
+\begin{frame}{Moving obstacles}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.47\textwidth}
+\begin{tikzpicture}[scale=0.85]
+\fill[tint,rounded corners=4pt](-2.75,-2.75)rectangle(4.75,3.15);
+\begin{scope}\clip(0,0)circle(2.35);\fill[no!28](1.75,0.35)circle(1.45);\end{scope}
+\draw[soft,line width=1pt](0,0)circle(2.35);\draw[blue2,line width=1pt](1.75,0.35)circle(1.45);
+\fill[no](0,0)circle(0.13);\draw[no,->,line width=1.2pt](0,0)--(1.7,0.34);\fill[blue2](1.75,0.35)circle(0.06);
+\node[lab,no,anchor=east]at(-0.18,0.12){measured};\node[lab,no]at(0.95,0.52){$\tilde v\sigma$};
+\node[lab,soft,align=center]at(-0.95,-1.2){speed limit};\node[lab,blue2,align=center]at(2.6,2.4){velocity and\\acceleration limit};
+\node[lab,no]at(1.45,-0.5){$\mathcal R(\sigma)$};
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.51\textwidth}
+Seen $\sigma$ seconds ago at $\tilde p$ with velocity $\tilde v$, it must now be inside \emph{both} discs:
+\[
+\begin{aligned}
+\norm{y-\tilde p-\tilde v\sigma}&\le e_p+e_v\sigma+\tfrac12a_c\sigma^2\\
+\norm{y-\tilde p}&\le e_p+v_c\,\sigma
+\end{aligned}
+\]
+The same clock again:
+\[
+\sigma=\underbrace{\ell}_{\text{sensor}}+\underbrace{D}_{\text{delay}}+\underbrace{\tau}_{\text{look-ahead}}
+\]
+The plan has to stay clear of \alert{every place} the obstacle \emph{could} have reached.
+\end{column}
+\end{columns}
+\end{frame}
+
+% ================================================================= 11 ending
+\begin{frame}{The safe ending}
+\begin{columns}[t,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\hd{Hover}\par\medskip
+\begin{center}\begin{tikzpicture}[scale=0.68]
+\fill[ok!14](0,0)circle(1.75);\draw[ok,line width=1pt](0,0)circle(1.75);\fill[ok](0,0)circle(0.07);\node[lab,ok]at(-0.45,-0.42){anchor $a$};
+\draw[navy,->,line width=1.1pt](1.35,0.95)..controls(0.9,1.5)and(-0.6,1.1)..(-0.75,0.4)..controls(-0.8,0)and(-0.3,0.35)..(-0.1,0.08);\fill[navy](1.35,0.95)circle(0.08);
+\draw[dim](0,0)--(1.73,-0.25);\node[lab]at(1.05,0.12){$\rho$};
+\end{tikzpicture}\end{center}
+The level $V(x)$ of the hover controller never grows, so the drone stays within
+\[\rho(x)=\rho_{xy}\sqrt{V(x)/c_B}\]
+of its anchor \emph{from then on}. Nearly stopped: little room needed.
+\end{column}
+\begin{column}{0.48\textwidth}
+\hd{Brake}\par\medskip
+\begin{center}\begin{tikzpicture}[scale=0.68]
+\useasboundingbox(-0.6,-1.75)rectangle(6.2,1.75);
+\begin{scope}[scale=0.85]\drone\end{scope}\draw[navy,->,line width=1.3pt](0.6,0)--(1.7,0)node[above,lab]{$s$};
+\fill[tree](5.6,0)circle(0.45);\draw[warm,line width=5pt,opacity=0.5](0.6,-0.85)--(1.5,-0.85);\draw[no,line width=5pt,opacity=0.45](1.5,-0.85)--(3.6,-0.85);\draw[ok,line width=5pt,opacity=0.5](3.6,-0.85)--(5.15,-0.85);
+\node[lab]at(1.05,-1.3){$s\,\delta$};\node[lab]at(2.55,-1.3){$s^2/2a_e$};\node[lab]at(4.4,-1.3){$h$};
+\end{tikzpicture}\end{center}
+What is left after reacting and braking:
+\[h=\norm{p-c}-r-r_d-s\,\delta-\frac{s^2}{2a_e}\ \ge\ h_{\mathrm{end}}\]
+$s$: closing speed. Holding against the push costs tilt, so $a_e$ is lowered by $\norm{\dhat}+\wbar$.
+\end{column}
+\end{columns}
+\end{frame}
+
+% ================================================================= 12 decision
+\begin{frame}{Step 5: the decision}
+\begin{center}
+\begin{tikzpicture}[node distance=0.55cm and 1.0cm]
+\node[box,minimum width=3.9cm](q1){Is a candidate\\certified now?};
+\node[box,minimum width=3.9cm,below=0.72cm of q1](q2){Is the stored plan\\still valid?};
+\node[box,minimum width=3.9cm,below=0.72cm of q2,draw=soft](q3){Neither};
+\node[box,right=1.3cm of q1,text width=7.0cm,align=left,draw=ok,fill=ok!8](a1){\textbf{\color{ok}Fresh.} Fly the certified candidate closest to $\utask$ and \emph{store its whole plan}.};
+\node[box,right=1.3cm of q2,text width=7.0cm,align=left,draw=cyan2,fill=cyan2!8](a2){\textbf{\color{cyan2}Committed.} Track the stored plan.\\What flies is what was checked.};
+\node[box,right=1.3cm of q3,text width=7.0cm,align=left,draw=no,fill=no!6](a3){\textbf{\color{no}Lost.} Fly the escape that violates the least.\\No guarantee, and the log says so.};
+\draw[->](q1)--node[above,lab]{yes}(a1);\draw[->](q2)--node[above,lab]{yes}(a2);\draw[->](q3)--(a3);\draw[->](q1)--node[right,lab]{no}(q2);\draw[->](q2)--node[right,lab]{no}(q3);
+\end{tikzpicture}
+\end{center}
+\vspace{0.1cm}
+\[
+\text{choose}\quad\min_{(\lambda,j)\ \text{certified}}\ \norm{W\,(u_0^{\lambda,j}-\utask)}
+\]
+\end{frame}
+
+% ================================================================= 13 theorem
+\begin{frame}{The guarantee}
+\begin{block}{Theorem}
+Let the assumptions on the next slide hold and a plan be certified at $t_0$. Then the drone touches nothing during
+\[[\,t_0+D,\ t_{\mathrm{exp}}\,],\qquad t_{\mathrm{exp}}=\begin{cases}\infty & \text{fixed obstacles only, plan ends in a hover}\\ t_0+D+1.04\,\mathrm{s} & \text{otherwise}\end{cases}\]
+whatever the task policy does in between.
+\end{block}
+\vspace{0.1cm}
+\hd{Why it holds}
+\begin{enumerate}\setlength{\itemsep}{4pt}
+\item Tracking the plan, the drone is never more than $\eps_p[m]$ away from it.
+\item The plan was at least $r_d+\mu+\eps_p[m]$ away from everything. So at least $\mu$ is left.
+\item A new plan replaces the old one only if it is certified too. Otherwise the old one is flown to its end.
+\end{enumerate}
+\end{frame}
+
+% ================================================================= 14 assumptions
+\begin{frame}{What it needs, and what it does not promise}
+\renewcommand{\arraystretch}{1.35}
+\begin{center}\small
+\begin{tabular}{@{}L{0.32\textwidth}L{0.38\textwidth}L{0.20\textwidth}@{}}\toprule
+\hd{Assumption} & \hd{Our value} & \hd{Checked by}\\\midrule
+the push changes slowly & $\norm{\dot d}\le\delta_v=0.20$\,m/s$^3$ & flight logs\\
+delay and thrust are right & $D=0.12\,\mathrm{s}\pm40\,\mathrm{ms}$, thrust to about 5\,\% & flight logs\\
+moving obstacles are not faster than assumed & $v_c$, $a_c$ & choice of the test\\
+\textbf{every obstacle is known} & position and radius & \textbf{the detector}\\\bottomrule
+\end{tabular}
+\end{center}
+\vspace{0.15cm}
+\begin{itemize}\setlength{\itemsep}{5pt}
+\item With moving obstacles the promise covers about 1.2\,s and is renewed 25 times a second. A fast enough chaser can corner any drone.
+\item With a real camera the last assumption is the weak one. More on it in the part on limited view.
+\end{itemize}
+\end{frame}
+
+\divider{Learning}{The filter checks, the policy finds the better way}
+
+% ================================================================= 15 learning
+\begin{frame}{Where learning comes in}
+\begin{columns}[t,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\hd{Phase I: a better way to stop}\par\medskip
+A policy learns to bring the drone from a bad state to a hover without touching anything:
+\[u=u_{\mathrm{LQR}}+\Delta u_\theta\]
+It is part of the escapes that lead away.
+\par\medskip\sm{Trained alone, with TD3.}
+\end{column}
+\begin{column}{0.48\textwidth}
+\hd{Phase II: a better way to the target}\par\medskip
+Straight flight plus a learned change of the velocity:
+\[v_{\mathrm{task}}=\sat\big(v_{\mathrm{straight}}+k_v v_{\mathrm{cruise}}\,(a_1 e+a_2 e_\perp)\big)\]
+$e$ points to the target, $a=\pi_\xi(\text{observation})\in[-1,1]^2$.
+\par\medskip\sm{Trained with SAC, with the filter in the loop.}
+\end{column}
+\end{columns}
+\vspace{0.5cm}
+\begin{block}{}
+The certificate looks only at the simulated plan, not at who proposed it. So what it promises does not depend on the networks. A bad policy makes the flight slow, or steers it into corners where moving obstacles let the certificate run out.
+\end{block}
+\end{frame}
+
+\divider{Limited view}{With a camera, not every obstacle is known}
+
+% ================================================================= 16 seen space
+\begin{frame}{New rule: only through seen space}
+\begin{center}
+\begin{tikzpicture}[scale=0.328]
+\foreach\f/\s/\t in{a/0/{before the start},b/14.7/{after 5\,s},c/29.4/{after 9\,s}}{\begin{scope}[shift={(\s,0)}]
+\fill[ink!12](-2.8,-5.1)rectangle(11.3,5.1);\begin{scope}\clip(-2.8,-5.1)rectangle(11.3,5.1);\input{fig/seen_\f}\end{scope}
+\node[lab]at(4.25,-5.95){\t};\end{scope}}
+\end{tikzpicture}
+\end{center}
+\vspace{-0.15cm}
+\centerline{\small
+\tikz[baseline=-0.6ex]\fill[cyan2!16](0,-0.12)rectangle(0.42,0.14);~seen\qquad
+\tikz[baseline=-0.6ex]\fill[ink!12](0,-0.12)rectangle(0.42,0.14);~not seen\qquad
+\tikz[baseline=-0.6ex]\fill[warm!30](0,-0.12)rectangle(0.42,0.14);~camera\qquad
+\tikz[baseline=-0.6ex]\fill[leaf](0,0)circle(0.13);~known\qquad
+\tikz[baseline=-0.6ex]\draw[leaf,densely dashed](0,0)circle(0.13);~not known yet}
+\vspace{0.25cm}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Wherever the camera has not looked, there may be an obstacle of radius up to $r_{\max}$.
+\item The filter treats these places exactly like obstacles. The rest of the certificate stays as it is.
+\end{itemize}
+\smallskip\sm{One simulated mission with our camera's view ($64.6^\circ$, 6\,m), drawn from the filter's own map.}
+\end{frame}
+
+% ================================================================= 17 seen guarantee
+\begin{frame}{Why the guarantee survives}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.53\textwidth}
+$S_k$: space seen so far, $U_k$: the rest. One more condition for a plan:
+\[
+\dist(p_m,\,U_k)-r_{\max}\ \ge\ r_d+\mu+\eps_p[m]
+\]
+Two facts:
+\begin{enumerate}\setlength{\itemsep}{5pt}
+\item Every fixed obstacle is \textbf{either} in the map \textbf{or} its centre lies in $U_k$. The plan is clear of both.
+\item Seen space only grows:
+\[S_k\subseteq S_{k+1}\ \Rightarrow\ \dist(y,U_{k+1})\ge\dist(y,U_k)\]
+A plan that was certified \alert{stays} certified.
+\end{enumerate}
+\end{column}
+\begin{column}{0.43\textwidth}
+\begin{block}{No contact with any fixed obstacle, seen or not, if}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item the detector finds every obstacle that is wholly in view within 6\,m
+\item its positions are right to within $e_0+e_1\zeta$ at distance $\zeta$
+\item no obstacle is larger than $r_{\max}$
+\item none stands within 2.5\,m of the start
+\item our own position does not drift
+\end{itemize}
+\end{block}
+\end{column}
+\end{columns}
+\end{frame}
+
+% ================================================================= 18 nose
+\begin{frame}{Looking where it matters}
+\begin{columns}[c,onlytextwidth]
+\begin{column}{0.50\textwidth}
+\hd{Turn to unseen places near the way}
+\[
+\psi^\star=\arg\max_\psi\sum_{\substack{y\,\in\,U_k,\ \text{near the way}\\ \text{visible at heading }\psi}}\omega(y)
+\]
+The nearer the place, the larger $\omega$.
+\par\medskip
+\hd{The certificate does not notice}\par\smallskip
+Turning everything about the vertical changes nothing in the model:
+\[
+F\big(R_z x,\,u,\,R_z d\big)=R_z\,F(x,u,d)
+\]
+So we compute in a frame that turns with the nose.
+\end{column}
+\begin{column}{0.47\textwidth}
+\begin{tikzpicture}[scale=0.62]
+\fill[ink!12,rounded corners=3pt](-1.2,-3.4)rectangle(9.4,3.9);\begin{scope}\clip[rounded corners=3pt](-1.2,-3.4)rectangle(9.4,3.9);
+\fill[seen](0,0)--(31.9:7)arc(31.9:-32.7:7)--cycle;\fill[seen](0,0)circle(1.9);
+\fill[ink!12](4.35,0.42)--(9.4,0.55)--(9.4,3.6)--(3.75,1.42)--cycle;
+\begin{scope}[shift={(2.3,-0.9)},rotate=32]\fill[warm,opacity=0.22](0,0)--(31.9:8)arc(31.9:-32.7:8)--cycle;\end{scope}\end{scope}
+\fill[tree](4.0,0.95)circle(0.52);
+\draw[flown](0,0)..controls(0.9,-0.1)and(1.5,-0.75)..(2.3,-0.9);\draw[flown,dashed,->](2.9,-0.95)..controls(4.6,-1.1)and(6,-0.5)..(8.8,0);
+\begin{scope}[shift={(2.3,-0.9)},rotate=32]\drone\draw[warm,->,line width=1.2pt](0.6,0)--(1.7,0);\end{scope}
+\node[lab,align=center]at(7.2,2.75){hidden before,\\now in view};
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\end{frame}
+
+% ================================================================= 19 detector
+\begin{frame}{Where the detector fits in}
+\begin{center}
+\begin{tikzpicture}[node distance=0.65cm]
+\node[box,minimum width=2.5cm,draw=warm,fill=warm!10,line width=1.2pt](det){\textbf{Detector}\\\footnotesize marker or colour};
+\node[box,right=1.55cm of det](tr){\textbf{To the ground frame}\\\footnotesize attitude at time $t_s$};\node[box,right=0.9cm of tr](map){\textbf{Map}\\\footnotesize known, seen};\node[box,right=0.9cm of map,fill=cyan2!12,draw=cyan2](fil){\textbf{Filter}\\\footnotesize unchanged};
+\draw[->,line width=1pt](det)--node[above,lab]{$p_c,\,r,\,t_s$}(tr);\draw[->,line width=1pt](tr)--(map);\draw[->,line width=1pt](map)--(fil);
+\end{tikzpicture}
+\end{center}
+\begin{columns}[t,onlytextwidth]
+\begin{column}{0.47\textwidth}
+\hd{Distance from a known size}
+\[
+\underbrace{\zeta\approx\frac{f\,L}{s}}_{\text{marker, side }L}\qquad
+\underbrace{\zeta=\frac{W/2}{\sin(A/2)}}_{\text{cylinder, width }W}
+\]
+\sm{$f$: focal length, $s$: side in the picture, $A$: angle between its two edges.}
+\end{column}
+\begin{column}{0.49\textwidth}
+\hd{What the filter gets}
+\[
+\begin{aligned}
+c&=p(t_s)+R(q(t_s))\,\big(t_c+R_c\,p_c\big)\\
+\hat r&=r+e_0+e_1\zeta
+\end{aligned}
+\]
+\sm{$t_s$: when the picture was \emph{taken}. $t_c,R_c$: place of the camera on the drone.}
+\end{column}
+\end{columns}
+\vspace{0.12cm}
+{\small\begin{itemize}\setlength{\itemsep}{2pt}
+\item The filter does not care which detector is used: the message is the same.
+\item A \textbf{missed} obstacle is the worst error: its place would count as seen and free.
+\item Not written yet: the step to the ground frame, and the map on board.
+\end{itemize}}
+\end{frame}
+
+% ================================================================= 20 open
+\begin{frame}{Open questions}
+\hd{Drift of the position (GPS)}\par\smallskip
+Our own position slides by $b(t)$, so an old sighting is wrong by $b(t)-b(t_s)$. In simulation with 2.2\,m of drift in 30\,s, 4 of 100 missions had a contact \emph{under a valid certificate}. Idea, not built yet: use the same clock once more,
+\[
+\hat r(t)=r+e_0+e_1\zeta+\delta_b\,(t-t_s),\qquad\text{and let }S_k\text{ shrink with age.}
+\]
+\vspace{-0.1cm}
+\begin{columns}[t,onlytextwidth]
+\begin{column}{0.47\textwidth}\hd{Moving obstacles}\par\smallskip A $64.6^\circ$ camera misses those that come from the side. They need a wider view.\end{column}
+\begin{column}{0.47\textwidth}\hd{Learning with a camera}\par\smallskip The task policy was trained with every obstacle in 6\,m known. It has to learn to look around.\end{column}
+\end{columns}
+\end{frame}
+
+% ================================================================= 21 summary
+\begin{frame}{Summary}
+\renewcommand{\arraystretch}{1.45}
+\begin{center}
+\begin{tabular}{@{}L{0.20\textwidth}L{0.74\textwidth}@{}}\toprule
+\hd{Delay} & start the simulation at $z(t)\approx x(t+D)$\\
+\hd{Disturbance} & estimate $\dhat$, widen the tube with $\wbar(\tau)=w_0+\delta_v(1/\lambda_o+D+\tau)$\\
+\hd{Obstacles} & stay clear of every place where one could be\\
+\hd{Certificate} & clear all the way, and a safe ending\\
+\hd{Learning} & proposes; the certificate decides\\
+\hd{Camera} & unseen places count as obstacles\\\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+\divider{Backup}{Proofs, recovery law, values, checks}
+
+% ================================================================= B1
+\begin{frame}{Proof of the delay lemma}
+The attitude does not depend on $d$, so it is predicted exactly. Let $\alpha(s)=a_Tz_B-g\,e_3$ be the thrust acceleration at time $s$. It is the same in the prediction and in the flight.
+\[
+v_z(t)=v(t)+\int_t^{t+D}\!\!\alpha(s)\,ds+D\,\dhat(t)
+\]
+Differentiate, with $\dot v=\alpha(t)+d(t)$ and $\dot{\dhat}=\lambda_o e_d$:
+\[
+\dot v_z=\alpha(t+D)+d+D\,\dot{\dhat}
+=\alpha(t+D)+\dhat+\underbrace{(1+\lambda_oD)\,e_d}_{w}
+\]
+With $\norm{e_d}\le\delta_v/\lambda_o$:
+\[
+\norm w\le(1+\lambda_oD)\frac{\delta_v}{\lambda_o}=\delta_v\Big(\frac1{\lambda_o}+D\Big)\qquad\blacksquare
+\]
+\sm{Position: the same steps give $\norm{w_p}\le\delta_v\big(D/\lambda_o+D^2/2\big)$.}
+\end{frame}
+
+% ================================================================= B2
+\begin{frame}{Proof of the theorem}
+\begin{enumerate}\setlength{\itemsep}{8pt}
+\item \textbf{One plan, tracked to its end.} At $t_0+D+m\Dt$ the drone is within $\eps_p[m]$ of $p_m$. The path test left $r_d+\mu+\eps_p[m]$ to every tree and to every point of $\mathcal R(\sigma_m)$. The moving obstacle is in $\mathcal R(\sigma_m)$. So the clearance is at least $\mu$.
+\item \textbf{Hover ending.} $V$ does not grow, so the plan stays within $\rho$ of the anchor and the drone within $\rho+\eps_\infty$. This disc was checked for the rest of the horizon. Trees do not move, so without moving obstacles there is no end time.
+\item \textbf{Switching.} A new certified plan has the same property from the state it starts at, with a later $t_{\mathrm{exp}}$. If there is none, the stored plan is tracked, and step 1 applies.
+\item \textbf{Lost} is reached only after the last command that acts before $t_{\mathrm{exp}}$, or if a measurement contradicts an assumption.\hfill$\blacksquare$
+\end{enumerate}
+\end{frame}
+
+% ================================================================= B3
+\begin{frame}{The escapes in detail}
+\begin{columns}[t,onlytextwidth]
+\begin{column}{0.49\textwidth}
+\hd{Direction}\par\smallskip
+Away: mean over all threats, so that it never jumps,
+\[\bar e=\frac{\sum_i\omega_i\hat e_i}{\sum_i\omega_i},\qquad\omega_i=e^{-h_i/b}\]
+Past: the free direction closest to the target, or the one the policy wants.
+\par\medskip
+\hd{Reference velocity} for angle $\alpha_j$, speed $s_j$:
+\[v_{\mathrm{ref}}=s_j\,\frac{R(\alpha_j)\,\bar e+\sum_i\beta_in_i}{\max(\norm{\cdot},1)}\]
+\sm{$n_i$, $\beta_i$: push away from trees nearby.}
+\end{column}
+\begin{column}{0.47\textwidth}
+\hd{Command}
+\[f=k_v(v_{\mathrm{ref}}-v)-\dhat+g\,e_3\]
+tilt limited to $\theta_{\max}$, thrust $f^\top z_B$, rates turn $z_B$ towards $f$.
+\par\medskip
+\hd{The six}\par\smallskip\small
+\begin{tabular}{@{}lll@{}}\toprule
+away & 1\,m/s & $0^\circ$\\ & 2\,m/s & $\pm60^\circ$\\ past & at most cruise & $0^\circ,\ \pm25^\circ$\\\bottomrule
+\end{tabular}
+\par\medskip\sm{Escapes only \emph{propose} plans. A poor one is rejected more often, but it cannot make a certificate wrong.}
+\end{column}
+\end{columns}
+\end{frame}
+
+% ================================================================= B4
+\begin{frame}{Values}
+\small\renewcommand{\arraystretch}{1.12}
+\begin{columns}[t,onlytextwidth]
+\begin{column}{0.49\textwidth}
+\begin{tabular}{@{}lll@{}}\toprule
+$\Dt$ & model step & 0.02\,s\\
+ & control step & 0.04\,s\\
+ & plan length & 1.04\,s\\
+$D$ & delay & 0.12\,s\\
+$\lambda_o$ & observer gain & 2\,s$^{-1}$\\
+$w_0$ & model error & 0.10\,m/s$^2$\\
+$\delta_v$ & change of the push & 0.20\,m/s$^3$\\
+ & largest $\norm{\dhat}$ & 1.5\,m/s$^2$\\
+$\mu$ & margin (with task share) & 0.05 (0.10)\,m\\\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.49\textwidth}
+\begin{tabular}{@{}lll@{}}\toprule
+$r_d$ & radius of the drone & 0.52\,m\\
+$c_B$ & hover set level & 20\\
+$\rho_{xy}$ & its radius & 0.40\,m\\
+$\eps_\infty$ & tube while hovering & 0.25\,m\\
+$a_T$ & thrust & 0.8 to 1.2\,$g$\\
+$\omega$ & roll, pitch; yaw & 1.0; 0.4\,rad/s\\
+$r_{\max}$ & unseen obstacle & 0.30\,m\\
+$e_0,\ e_1$ & map error & 0.03\,m, 0.03\\
+ & view, range & $31.9^\circ{+}32.7^\circ$, 6\,m\\\bottomrule
+\end{tabular}
+\end{column}
+\end{columns}
+\medskip\sm{Tarot 650. The values are settings in \texttt{config.py}, \texttt{seen.py} and \texttt{tarot650.yaml}.}
+\end{frame}
+
+% ================================================================= B5
+\begin{frame}{Checks in simulation so far}
+\small\renewcommand{\arraystretch}{1.2}
+\hd{Every obstacle known} \sm{\ 10,000 random missions each, half of them windy, with moving obstacles}
+\begin{center}\begin{tabular}{@{}lrrrr@{}}\toprule
+ & arrived & contacts & under a certificate & mean time\\\midrule
+straight flight + filter & 9,958 & 10 & 0 & 20.2\,s\\
+learned policy + filter & 9,998 & 2 & 0 & 17.6\,s\\
+learned policy, no filter & 6,849 & 3,151 & -- & 24.8\,s\\\bottomrule
+\end{tabular}\end{center}
+\vspace{0.1cm}
+\hd{Camera, fixed obstacles} \sm{\ 100 random missions each, learned policy + filter, calm, no drift}
+\begin{center}\begin{tabular}{@{}lrrr@{}}\toprule
+ & arrived in 60\,s & contacts & mean time\\\midrule
+scattered obstacles & 100 & 0 & 20.5\,s\\
+dense obstacles & 94 & 0 & 31.7\,s\\\bottomrule
+\end{tabular}\end{center}
+\sm{Late missions count as 60\,s (first table: 45\,s). Not flown on the vehicle yet.}
+\end{frame}
+
+\end{document}

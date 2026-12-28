@@ -33,6 +33,7 @@ python3 scripts/rehearse.py --config sitl_x500 --out /tmp/r1 && python3 scripts/
 | See real obstacles with a Raspberry Pi camera and printed markers (in development, branch `limited-view`) | [docs/CAMERA.md](docs/CAMERA.md) |
 | Fly with only what the camera has seen (in development) | [docs/LIMITED_VIEW.md](docs/LIMITED_VIEW.md) |
 | Find obstacles by their colour: handover, and what the controller needs from any detector | [docs/HANDOVER_COLOUR.md](docs/HANDOVER_COLOUR.md) |
+| Understand the theory: slides | [docs/slides/dsrl_theory.pdf](docs/slides/dsrl_theory.pdf) |
 | Retrain the hover policy, train a task policy | [training/README.md](training/README.md) |
 
 ## What is where
