@@ -195,7 +195,7 @@ def compare_kernel(m, actor, c, n, seed):
     to = rng.uniform(-1, 1, (n, 2)); to /= np.maximum(np.linalg.norm(to, axis=1, keepdims=True), 1.0)
     U = np.zeros((n, 4)); end = np.zeros(n, np.int64); ns = np.zeros(n, np.int64); sl = np.zeros(n); h = np.zeros(n)
     K.certify(z, lam, ut, var, view, trees, hz, age, d, mu, he, a_e, to, c.a_evade_min, f.H, f.N, False, f.V, f.Q,
-              f.L, f.tube, U, end, ns, sl, h)
+              f.L, f.tube, f.unseen, np.arange(n), U, end, ns, sl, h)
     bad, du = 0, 0.0
     for i in range(n):
         u, e, s = reference(m, actor, f, z[i], lam[i], ut[i], var[i], view[i], trees[i], hz[i], age[i], d[i], mu[i],

@@ -5,6 +5,7 @@ Row layout
     hazards (L, 6)   px, py, vx, vy, radius, present              moving obstacles, as measured
     age              a hazard measured `age` seconds before the model step is somewhere in
                      {|y - p - v age| <= r1} and {|y - p| <= r2},  r1 = e_p + e_v age + a_c age^2 / 2,  r2 = e_p + v_c age
+    G, k            space that a camera has not seen yet (seen.py), and the vehicle of a row: an obstacle may stand there
 The recovery law (learned hover + reflex) only GENERATES trajectories. What is flown after a certificate is
 the stored trajectory with a linear tracking law (filter.py), so the tube does not depend on this law.
 """
@@ -16,6 +17,7 @@ import numba as nb
 import numpy as np
 
 from dsrl_rescue.fast import _actor, _clip, _lqr, _step
+from dsrl_rescue.seen import unseen_distance
 
 BIG = 1.0e3
 SOFT = 0.1                                   # [m] how sharply the nearest threat dominates the escape direction
@@ -169,20 +171,20 @@ def recovery(x, var, view, trees, hz, age, d, a_e, to, V, Q, L, r, o, h0, h1, u,
 
 
 @nb.njit(cache=True)
-def path_slack(x, trees, hz, age, mu, m, V, L, T):
+def path_slack(x, trees, hz, age, mu, m, V, L, T, G, k):
     """Tightened safe set at model step m: floor, ceiling, trees, reachable hazards. >= 0: inside."""
     s = min(x[2] - V.z_floor, V.z_max - V.r_d - x[2]) - T.z[m]
-    s = min(s, tree_distance(x[0], x[1], trees) - V.r_d - mu - T.p[m])
+    s = min(s, min(tree_distance(x[0], x[1], trees), unseen_distance(x[0], x[1], G, k)) - V.r_d - mu - T.p[m])
     return min(s, hazard_distance(x[0], x[1], hz, age, L) - V.r_d - mu - T.p[m])
 
 
 @nb.njit(cache=True)
-def anchor_slack(ax, ay, rho, trees, hz, age, steps, stop, mu, V, L, T):
+def anchor_slack(ax, ay, rho, trees, hz, age, steps, stop, mu, V, L, T, G, k):
     """The hover disc around the anchor (radius rho, widened by the hover tube) against the trees and against the
     hazards at EVERY step from now to `steps` ahead (a crossing hazard may be gone again at the end). At the last
     step `stop` more is asked for: the distance an escape needs."""
     rd = rho + V.r_d + mu + T.hp
-    s = tree_distance(ax, ay, trees) - rd
+    s = min(tree_distance(ax, ay, trees), unseen_distance(ax, ay, G, k)) - rd
     j = 0
     while s >= 0.0 and j <= steps:
         s = min(s, hazard_distance(ax, ay, hz, age + j * V.dt, L) - rd)
@@ -191,7 +193,7 @@ def anchor_slack(ax, ay, rho, trees, hz, age, steps, stop, mu, V, L, T):
 
 
 @nb.njit(cache=True)
-def hover_end(x, r, trees, hz, age, steps, mu, a_e, V, L, T):
+def hover_end(x, r, trees, hz, age, steps, mu, a_e, V, L, T, G, k):
     """Can the plan hold its hover anchor from this state on, for `steps` more? The state is inside the hover set
     (level at most c_B) and the anchor is clear. The level cannot grow, and a level lv keeps the vehicle within
     rho_xy sqrt(lv / c_B) of the anchor: one that has nearly stopped needs little room (tight = 0: always rho_xy).
@@ -203,12 +205,12 @@ def hover_end(x, r, trees, hz, age, steps, mu, a_e, V, L, T):
         rho = V.rho_xy
     if s >= 0.0:
         stop = L.v_c * L.react + L.v_c * L.v_c / (2.0 * a_e)
-        s = min(s, anchor_slack(ax, ay, rho, trees, hz, age, steps, stop, mu, V, L, T))
+        s = min(s, anchor_slack(ax, ay, rho, trees, hz, age, steps, stop, mu, V, L, T, G, k))
     return s, ax, ay, az, rho
 
 
 @nb.njit(cache=True)
-def brake_end(x, trees, hz, age, mu, m, a_e, V, L, T):
+def brake_end(x, trees, hz, age, mu, m, a_e, V, L, T, G, e):
     """Slack of the braking end: stopping margin with the hazards anywhere in their reachable sets, lowered by
     the tube in range and closing speed; straight braking path and a hover at its end clear of the trees."""
     h = BIG
@@ -229,6 +231,10 @@ def brake_end(x, trees, hz, age, mu, m, a_e, V, L, T):
     t = L.react + np.sqrt(x[3] ** 2 + x[4] ** 2) / (2.0 * a_e)
     lx = x[3] * t; ly = x[4] * t; L2 = lx * lx + ly * ly
     rd = V.r_d + mu + T.p[m]
+    if G.F.shape[0]:                                   # the braking path in steps of a quarter, and a hover at its end
+        for j in range(1, 5):
+            h = min(h, unseen_distance(x[0] + 0.25 * j * lx, x[1] + 0.25 * j * ly, G, e) - rd)
+        h = min(h, unseen_distance(x[0] + lx, x[1] + ly, G, e) - V.rho_xy - rd)
     for j in range(trees.shape[0]):
         if trees[j, 3] > 0.5:
             cx = trees[j, 0] - x[0]; cy = trees[j, 1] - x[1]
@@ -239,7 +245,7 @@ def brake_end(x, trees, hz, age, mu, m, a_e, V, L, T):
 
 
 @nb.njit(cache=True)
-def certify(Z, lam, u_task, var, views, trees, hz, age, d, mu, h_end, a_e, to, a_min, H, N, full, V, Q, L, T,
+def certify(Z, lam, u_task, var, views, trees, hz, age, d, mu, h_end, a_e, to, a_min, H, N, full, V, Q, L, T, G, who,
             U, end, n_safe, slack, h_now):
     """Row i: the blend for one control period from Z[i], then the recovery law for N model steps.
     Writes the first command U, the end type, the steps before the first violation and the slack: the
@@ -260,7 +266,7 @@ def certify(Z, lam, u_task, var, views, trees, hz, age, d, mu, h_end, a_e, to, a
         for m in range(1, M + 1):
             _step(x, u, d[i], V.dt, V.g, V.lo, V.hi, xn)
             x[:] = xn
-            s = path_slack(x, trees[i], hz[i], age[i] + m * V.dt, mu[i], m, V, L, T)
+            s = path_slack(x, trees[i], hz[i], age[i] + m * V.dt, mu[i], m, V, L, T, G, who[i])
             slack[i] = min(slack[i], s)
             if s < 0.0:
                 n_safe[i] = min(n_safe[i], m - 1)
@@ -270,12 +276,12 @@ def certify(Z, lam, u_task, var, views, trees, hz, age, d, mu, h_end, a_e, to, a
                 if not full:
                     error_vector(x, d[i], V.g, r)
                     s, _, _, _, _ = hover_end(x, r, trees[i], hz[i], age[i] + m * V.dt, M - m, mu[i],
-                                           max(a_e[i], a_min), V, L, T)
+                                           max(a_e[i], a_min), V, L, T, G, who[i])
                     if s >= 0.0:
                         end[i] = END_HOVER
                         break
                 if m == M:
-                    s = brake_end(x, trees[i], hz[i], age[i] + m * V.dt, mu[i], m, max(a_e[i], a_min), V, L, T)
+                    s = brake_end(x, trees[i], hz[i], age[i] + m * V.dt, mu[i], m, max(a_e[i], a_min), V, L, T, G, who[i])
                     if full:
                         slack[i] = min(slack[i], s)
                     elif a_e[i] >= a_min and s >= h_end[i]:
@@ -287,7 +293,7 @@ def certify(Z, lam, u_task, var, views, trees, hz, age, d, mu, h_end, a_e, to, a
 
 
 @nb.njit(cache=True)
-def record(Z, U0, var, views, trees, hz, age, d, mu, a_e, to, a_min, H, N, V, Q, L, T, X, U, m_hover, A0):
+def record(Z, U0, var, views, trees, hz, age, d, mu, a_e, to, a_min, H, N, V, Q, L, T, G, who, X, U, m_hover, A0):
     """The chosen rows once more, now stored: states X[i, 0..M], commands U[i, 0..M-1], the step m_hover from
     which the plan holds the anchor A0[i, :3] within A0[i, 3] (M + 1: never)."""
     r = np.zeros(6); u = np.zeros(4); ur = np.zeros(4); xn = np.zeros(10)
@@ -303,32 +309,32 @@ def record(Z, U0, var, views, trees, hz, age, d, mu, a_e, to, a_min, H, N, V, Q,
                 recovery(X[i, m], var[i], views[i], trees[i], hz[i], age[i] + m * V.dt, d[i], a_e[i], to[i], V, Q, L,
                          r, o, h0, h1, u, ur)
                 s, ax, ay, az, rho = hover_end(X[i, m], r, trees[i], hz[i], age[i] + m * V.dt, M - m, mu[i],
-                                          max(a_e[i], a_min), V, L, T)
+                                          max(a_e[i], a_min), V, L, T, G, who[i])
                 if s >= 0.0 and m_hover[i] > M:
                     m_hover[i] = m; A0[i, 0] = ax; A0[i, 1] = ay; A0[i, 2] = az; A0[i, 3] = rho
 
 
 @nb.njit(cache=True)
-def plan_slack(X, k0, m_hover, A0, trees, hz, age, mu, M, V, L, T):
+def plan_slack(X, k0, m_hover, A0, trees, hz, age, mu, M, V, L, T, G):
     """The stored plan from step k0 to its end against newer obstacle data: smallest slack."""
     out = np.zeros(X.shape[0])
     for i in range(X.shape[0]):
         s = BIG
         for m in range(k0[i] + 1, min(M, m_hover[i]) + 1):
-            s = min(s, path_slack(X[i, m], trees[i], hz[i], age[i] + (m - k0[i]) * V.dt, mu, m, V, L, T))
+            s = min(s, path_slack(X[i, m], trees[i], hz[i], age[i] + (m - k0[i]) * V.dt, mu, m, V, L, T, G, i))
         if m_hover[i] <= M:
             j = max(m_hover[i] - k0[i], 0)
             s = min(s, anchor_slack(A0[i, 0], A0[i, 1], A0[i, 3], trees[i], hz[i], age[i] + j * V.dt, max(M - k0[i] - j, 0), 0.0,
-                                    mu, V, L, T))
+                                    mu, V, L, T, G, i))
         out[i] = s
     return out
 
 
 @nb.njit(cache=True)
-def hold_slack(A0, trees, hz, age, a_e, a_min, mu, M, V, L, T):
+def hold_slack(A0, trees, hz, age, a_e, a_min, mu, M, V, L, T, G):
     """Holding the anchor for another full horizon from now: the same test as the hover ending of a new plan."""
     out = np.zeros(A0.shape[0])
     for i in range(A0.shape[0]):
         stop = L.v_c * L.react + L.v_c * L.v_c / (2.0 * max(a_e[i], a_min))
-        out[i] = anchor_slack(A0[i, 0], A0[i, 1], A0[i, 3], trees[i], hz[i], age[i], M, stop, mu, V, L, T)
+        out[i] = anchor_slack(A0[i, 0], A0[i, 1], A0[i, 3], trees[i], hz[i], age[i], M, stop, mu, V, L, T, G, i)
     return out

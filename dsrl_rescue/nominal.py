@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 from dsrl_rescue.model import CylModel, cross
+from dsrl_rescue.seen import unseen_distances
 
 
 @dataclass
@@ -83,14 +84,18 @@ class Nominal:
     def wants_hazards(self) -> bool:
         return self.cfg.search and self.cfg.predict
 
-    def heading(self, x: np.ndarray, goal: np.ndarray, obst: np.ndarray, hazards: np.ndarray | None = None) -> np.ndarray:
-        """(..., 2) unit horizontal direction to fly (see the module)."""
+    def heading(self, x: np.ndarray, goal: np.ndarray, obst: np.ndarray, hazards: np.ndarray | None = None,
+                unseen=None, room: float = 0.0) -> np.ndarray:
+        """(..., 2) unit horizontal direction to fly (see the module). unseen: also keep `room` to the space not seen yet (seen.Field),
+        over the first 2 m; x is (E, 10) then."""
         c = self.cfg
         to_g = goal[..., 0:2] - x[..., 0:2]
         d_g = np.sqrt(np.sum(to_g ** 2, axis=-1)) + 1e-9
         h0 = to_g / d_g[..., None]
         moving = hazards if c.predict and hazards is not None and (hazards[..., 5] > 0.5).any() else None
-        if not c.search or (obst.shape[-2] == 0 and moving is None):
+        if unseen is not None and not len(unseen.F):
+            unseen = None
+        if not c.search or (obst.shape[-2] == 0 and moving is None and unseen is None):
             return h0
         ca, sa = np.cos(self.ang), np.sin(self.ang)
         dirs = np.stack([ca * h0[..., None, 0] - sa * h0[..., None, 1], sa * h0[..., None, 0] + ca * h0[..., None, 1]], -1)
@@ -105,6 +110,10 @@ class Nominal:
             at = moving[..., None, None, :, 0:2] + t[..., None, :, None, None] * moving[..., None, None, :, 2:4]  # (..., 1, S, L, 2)
             sm = np.sqrt(np.sum((pts[..., None, :] - at) ** 2, axis=-1)) - moving[..., None, None, :, 4]
             clear = np.minimum(clear, np.where(moving[..., None, None, :, 5] > 0.5, sm, 1e3).min(axis=(-1, -2)) - c.margin)
+        if unseen is not None:
+            E, H, S = pts.shape[:3]
+            q = unseen_distances(np.ascontiguousarray(pts.reshape(E, H * S, 2)), unseen).reshape(E, H, S)
+            clear = np.minimum(clear, np.where(L[..., None, None] * self.frac <= 2.0 + 1e-9, q, 1e3).min(-1) - room)
         v = x[..., 3:5]
         lat = np.sign(h0[..., 0] * v[..., 1] - h0[..., 1] * v[..., 0])
         cost = np.abs(self.ang)

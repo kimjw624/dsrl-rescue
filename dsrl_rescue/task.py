@@ -21,6 +21,7 @@ import numpy as np
 
 from dsrl_rescue.model import CylModel, chart, surface_distance
 from dsrl_rescue.nominal import Nominal, NominalConfig, velocity_command
+from dsrl_rescue.seen import turned
 
 FORMAT = "dsrl-rescue-task/1"
 TREES, HAZARDS = 4, 2                            # the nearest ones in the observation
@@ -193,13 +194,25 @@ class LearnedTask:
 PLAN = TaskConfig(planner=True, steer_escapes=True)      # the heading search without learning, also steering the escapes
 
 
-def drive(task, f, z: np.ndarray, goal: np.ndarray, trees: np.ndarray, d: np.ndarray, hazards: np.ndarray, t: float) -> tuple:
-    """One control step of any task policy with the filter `f`: (u_task, command, record of the decision)."""
+def drive(task, f, z: np.ndarray, goal: np.ndarray, trees: np.ndarray, d: np.ndarray, hazards: np.ndarray, t: float,
+          gaze=None, seen=None, dt: float = 0.04) -> tuple:
+    """One control step of any task policy with the filter `f`: (u_task, command, record of the decision). gaze, seen (seen.py): with a camera that
+    does not see everything, the nose follows the way; everything below then works in the turned frame (commands are in the body frame)."""
+    if gaze is not None:
+        free = np.ones(len(z), bool) if gaze.last is None else gaze.last == 0
+        f.turn_frame(gaze.update(z, goal, trees, seen, free, dt))
+        if len(f.unseen.F):
+            f.unseen = f.unseen._replace(turn=np.stack([np.cos(gaze.psi), np.sin(gaze.psi)], 1))
+        z, goal, trees, d, hazards = turned(gaze.psi, z, goal, trees, d, hazards)
     u_task = task(z, goal, trees, d, hazards) if getattr(task, "wants_hazards", False) else task(z, goal, trees, d)
     steer = getattr(task.cfg, "steer_escapes", False) if hasattr(task, "cfg") else False
+    if gaze is not None:
+        u_task[:, 3] = np.clip(u_task[:, 3] + gaze.speed, f.m.low[3], f.m.high[3]); steer = steer and gaze.follow_task
     u, info = f.decide(z, u_task, d, trees, hazards, t, goal, **({"direction": task.direction} if steer else {}))
     if hasattr(task, "share"):
         task.share = info["lam"]
+    if gaze is not None:
+        gaze.last = info["mode"]
     return u_task, u, info
 
 

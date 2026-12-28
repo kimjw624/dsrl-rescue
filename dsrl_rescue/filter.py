@@ -11,6 +11,7 @@ from dsrl_rescue.model import Actor, CylModel, cross, equilibrium, local_view
 from dsrl_rescue import kernel as K
 from dsrl_rescue.config import RescueConfig
 from dsrl_rescue.nominal import Nominal, NominalConfig
+from dsrl_rescue.seen import ALL_KNOWN, Field, turned
 from dsrl_rescue.tube import Tube, build_tube
 
 FRESH, COMMITTED, LOST = 0, 1, 2
@@ -60,13 +61,24 @@ class RescueFilter:
         # thicker are the same problem, so it needs no new training. The certificate always uses the real trees.
         self.thicker = m.r_drone - float(m.settings.get("r_drone", m.r_drone))
         self.plan: Plan | None = None
+        self.unseen: Field = ALL_KNOWN           # flying with a camera: the space it has not seen yet (set it before decide)
         self.turn = 0
         self.side: np.ndarray | None = None      # (E, 2) free direction chosen last
 
     def reset(self) -> None:
         self.plan = None
+        self.unseen = ALL_KNOWN
         self.turn = 0
         self.side: np.ndarray | None = None      # (E, 2) free direction chosen last
+
+    def turn_frame(self, by: np.ndarray) -> None:
+        """The frame of the next decision is turned by `by` (E,) against the last one: turn what is stored with it."""
+        if self.plan is not None and by.any():
+            p = self.plan; none = np.zeros((len(by), 0, 4))
+            p.X, p.a0, _, _, p.hazards = turned(by, p.X, p.a0, none, np.zeros((len(by), 3)), p.hazards)
+        if self.side is not None and by.any():
+            c, s = np.cos(by), np.sin(by); a, b = self.side.T
+            self.side = np.stack([c * a + s * b, c * b - s * a], 1)
 
     def braking_credit(self, d: np.ndarray) -> np.ndarray:
         """a_e <= g tan(theta_max) - |d_hat| - w_bar(T): what is left to brake with after the push."""
@@ -110,7 +122,7 @@ class RescueFilter:
         if (mode == LOST).any():                                     # nothing left: the recovery that violates the
             i = np.flatnonzero(mode == LOST)                         # constraints least over the whole horizon
             pure = np.arange(cand.shape[1])[-cand.shape[1] // len(c.blends):]
-            U2, _, sl, _ = self._rollouts(tuple(a[i] for a in data), u_task[i], cand[np.ix_(i, pure)], full=True)
+            U2, _, sl, _ = self._rollouts(tuple(a[i] for a in data), u_task[i], cand[np.ix_(i, pure)], full=True, who=i)
             best = np.argmax(sl, axis=1); col[i] = pure[best]
             slack[i, col[i]] = sl.max(1); U[i, col[i]] = U2[np.arange(len(i)), best]
         pick = cand[e, col]
@@ -132,7 +144,7 @@ class RescueFilter:
         x = z.copy()
         if self.side is not None:                      # prefers the way chosen before: left or right must not alternate
             x[:, 3:5] = self.way.cfg.cruise * self.side
-        self.side = self.way.heading(x, target, trees)
+        self.side = self.way.heading(x, target, trees, unseen=self.unseen, room=self.m.r_drone + self.cfg.margin + float(self.tube.p[-1]))
         return np.ascontiguousarray(self.side * np.minimum(far / 1.5, 1.0))
 
     def _candidates(self, last: np.ndarray) -> np.ndarray:
@@ -146,7 +158,7 @@ class RescueFilter:
         var = np.sort(np.concatenate([last[:, None], others], 1), axis=1)
         return (np.arange(0, self.C, n)[None, :, None] + var[:, None]).reshape(E, -1)
 
-    def _rollouts(self, data: tuple, u_task: np.ndarray, cand: np.ndarray, full: bool) -> tuple:
+    def _rollouts(self, data: tuple, u_task: np.ndarray, cand: np.ndarray, full: bool, who: np.ndarray | None = None) -> tuple:
         """The candidates `cand`, (R,) or (E, R), of every vehicle through the kernel; results as (E, R, ...)."""
         z, view, trees, hazards, age, d, a_e, to = data
         E = len(z); cand = np.broadcast_to(cand, (E, np.shape(cand)[-1])); R = cand.shape[1]
@@ -157,7 +169,8 @@ class RescueFilter:
         slack = np.zeros(n); h = np.zeros(n)
         K.certify(every(z), tile(self.lam), every(u_task), tile(self.var), every(view), every(trees), every(hazards),
                   every(age), every(d), tile(self.mu), tile(self.h_end), every(a_e), every(to), self.cfg.a_evade_min, self.H, self.N,
-                  full, self.V, self.Q, self.L, self.tube, U, end, n_safe, slack, h)
+                  full, self.V, self.Q, self.L, self.tube, self.unseen, every(np.arange(E) if who is None else np.asarray(who)).astype(np.int64),
+                  U, end, n_safe, slack, h)
         return U.reshape(E, R, 4), end.reshape(E, R), slack.reshape(E, R), h.reshape(E, R)
 
     def _select(self, U, good, u_task, h, slack, p, cand) -> np.ndarray:
@@ -180,7 +193,7 @@ class RescueFilter:
         n, p = len(i), self.plan
         X = np.zeros((n, self.M + 1, 10)); U = np.zeros((n, self.M, 4)); mh = np.zeros(n, np.int64); a0 = np.zeros((n, 4))
         K.record(z, np.ascontiguousarray(u[i]), self.var[pick[i]], view, trees, hazards, age, d, self.mu[pick[i]], a_e, to,
-                 self.cfg.a_evade_min, self.H, self.N, self.V, self.Q, self.L, self.tube, X, U, mh, a0)
+                 self.cfg.a_evade_min, self.H, self.N, self.V, self.Q, self.L, self.tube, self.unseen, i.astype(np.int64), X, U, mh, a0)
         free = (mh <= self.M) & ~(hazards[..., 5] > 0.5).any(1)
         p.X[i], p.U[i], p.m_hover[i], p.a0[i], p.t[i], p.hazards[i], p.var[i] = X, U, mh, a0, t, hazards, self.var[pick[i]]
         p.t_exp[i] = np.where(free, np.inf, t + self.cfg.delay + self.M * self.m.dt)
@@ -203,11 +216,11 @@ class RescueFilter:
         hz = hazards.copy(); hz[..., 5] *= off
         age = np.full(E, c.hazard_latency + c.delay)
         clear = K.plan_slack(p.X, np.minimum(k, self.M), p.m_hover, p.a0, trees, hz, age, 0.0, self.M, self.V, self.L,
-                             self.tube) >= 0.0
+                             self.tube, self.unseen) >= 0.0
         valid = clear & ((k < self.M) | np.isinf(p.t_exp) & hold)
         # holding the anchor and it stays clear for another horizon: covered that much longer
         again = hold & (K.hold_slack(p.a0, trees, hazards, age, self.braking_credit(d), c.a_evade_min, c.margin, self.M,
-                                     self.V, self.L, self.tube) >= 0.0)
+                                     self.V, self.L, self.tube, self.unseen) >= 0.0)
         has = (hazards[..., 5] > 0.5).any(1)
         p.t_exp = np.where(again & has, t + c.delay + self.M * m.dt, np.where(again, np.inf, p.t_exp))
         return u, valid | again

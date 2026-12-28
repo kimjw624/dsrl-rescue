@@ -10,6 +10,7 @@ from dsrl_rescue.nominal import Nominal, NominalConfig
 from dsrl_rescue.config import RescueConfig
 from dsrl_rescue.delay import CommandQueue, DelayAwareObserver, predict
 from dsrl_rescue.filter import MODES, RescueFilter
+from dsrl_rescue.seen import ALL_KNOWN, CameraConfig, Gaze, SimCamera
 from dsrl_rescue.task import drive
 
 
@@ -211,9 +212,13 @@ class Hazards:
 
 
 def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVehicle(), n=64, seed=0, cruise=1.0,
-        T=40.0, use_d=True, use_delay=True, task=None, log=False, filt_cls=RescueFilter, truth=None) -> dict:
+        T=40.0, use_d=True, use_delay=True, task=None, log=False, filt_cls=RescueFilter, truth=None,
+        camera: CameraConfig | None = None, scan: float = 0.0, guard: bool = True,
+        look: bool = True, follow_task: bool = False) -> dict:
     """use_d / use_delay switch the observer and the predictor off (ablation). truth: how the moving obstacles really
-    behave (v_c, a_c, hazard_latency, hazard_err), if not as the filter's settings `c` assume."""
+    behave (v_c, a_c, hazard_latency, hazard_err), if not as the filter's settings `c` assume. camera: the trees are known only from its
+    pictures; scan: it looks around by this angle [deg] before the start; guard = False: the filter is not told what is unseen; look = False: the nose
+    never turns."""
     truth = truth or c
     ep, rng = make_scenes(scene, n, seed)
     hz = Hazards(scene, truth, n, cruise, rng)
@@ -231,6 +236,8 @@ def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVeh
     q = CommandQueue(u, cc.delay)
     ob = DelayAwareObserver(m, c.obs_gain, c.d_hat_max)
     lat = int(round(truth.hazard_latency / m.dt))
+    eye = SimCamera(camera, ep.obst, ep.x0[:, :2], np.random.default_rng(seed + 23), scan) if camera else None
+    gaze = Gaze(camera, m, n, follow_task=follow_task) if camera and look else None
     hist = [hz.rows()] * (lat + 1)
     active = np.ones(n, bool)
     out = {k: np.zeros(n, bool) for k in ("goal", "tree", "hazard", "floor")}
@@ -245,10 +252,12 @@ def run(m: CylModel, actor, c: RescueConfig, *, scene=SceneConfig(), veh=TrueVeh
             d = ob.update(x, t, q).copy() if use_d else np.zeros((n, 3))
             z = predict(m, x, q, d, t)
             rows = hz.measure(hist[0]); trees = ep.obst
+            if eye:
+                trees, space = eye.step(P.x, x, active, c.hold * m.dt); f.unseen = space if guard else ALL_KNOWN
             if not active.all():                       # missions that are over: a hover in free air, which costs no time
                 over, trees = ~active, trees.copy()
                 z[over] = [0, 0, scene.z, 0, 0, 0, 1, 0, 0, 0]; d[over] = 0.0; trees[over] = 0.0; rows[over] = 0.0
-            _, u, info = drive(task, f, z, ep.goal, trees, d, rows, t)
+            _, u, info = drive(task, f, z, ep.goal, trees, d, rows, t, gaze, eye and eye.space, c.hold * m.dt)
             q.push(t, u)
             modes[np.arange(n), info["mode"]] += active
             ends[np.arange(n), info["end"]] += active

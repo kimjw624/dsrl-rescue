@@ -31,17 +31,20 @@ python3 scripts/rehearse.py --config sitl_x500 --out /tmp/r1 && python3 scripts/
 | Raspberry Pi or another flight computer, then the vehicle | [docs/VEHICLE.md](docs/VEHICLE.md) |
 | Evaluate it formally in simulation, no training needed | [docs/EVALUATION.md](docs/EVALUATION.md) |
 | See real obstacles with a Raspberry Pi camera and printed markers (in development, branch `limited-view`) | [docs/CAMERA.md](docs/CAMERA.md) |
+| Fly with only what the camera has seen (in development) | [docs/LIMITED_VIEW.md](docs/LIMITED_VIEW.md) |
+| Find obstacles by their colour: handover, and what the controller needs from any detector | [docs/HANDOVER_COLOUR.md](docs/HANDOVER_COLOUR.md) |
 | Retrain the hover policy, train a task policy | [training/README.md](training/README.md) |
 
 ## What is where
 
 | | |
 |---|---|
-| `dsrl_rescue/` | the filter: `config` settings, `delay` queue + observer + predictor, `tube`, `kernel` compiled certificate, `filter` decision and stored plan, `model` vehicle + hover set + learned hover policy, `nominal` task policy, `sim` and `env` closed-loop simulation |
+| `dsrl_rescue/` | the filter: `config` settings, `delay` queue + observer + predictor, `tube`, `kernel` compiled certificate, `filter` decision and stored plan, `model` vehicle + hover set + learned hover policy, `nominal` task policy, `sim` and `env` closed-loop simulation, `seen` a camera's limited view |
 | `dsrl_rescue/deploy/` | around it, without ROS: `settings` of a flight, `runtime` the controller, `worker` the same in its own process, `flight` the flight logic, `frames`, `thrust`, `vehicle_sim` a stand-in vehicle |
 | `ros2/dsrl_rescue_bridge/` | the ROS 2 node, launch files, one YAML per vehicle, `fake_px4` and `fake_tracker` for tests, thrust calibration |
-| `ros2/dsrl_rescue_camera/` | obstacles with ArUco markers from a Raspberry Pi camera: calibration, marker finder, check with a tape measure, RViz view ([guide](docs/CAMERA.md)) |
+| `ros2/dsrl_rescue_camera/` | obstacles with ArUco markers or a clear colour from a Raspberry Pi camera: calibration, marker finder, colour example, check with a tape measure, RViz view ([guide](docs/CAMERA.md)) |
 | `scripts/` | `rehearse` a mission offline, `check`, `timing` on this computer, `pi_bench.sh` for the flight computer, `calibrate` from a flight, `phase3` from PX4 logs ([guide](docs/PHASE3.md)), `plot_flight`, `sitl.sh`, `evaluate` the filter or a trained policy over thousands of missions ([guide](docs/EVALUATION.md)), `study` its small predecessor |
+| `studies/limited_view/` | the tests behind the camera's numbers |
 | `tests/` | `python3 -m pytest` (2 min) |
 | `training/` | Phase I (hover policy) and Phase II (learned residual on the nominal controller), JAX. Not needed to fly |
 
@@ -80,7 +83,7 @@ filter is told where every tree and moving obstacle is; the version for a camera
 | PX4 v1.16 and v1.17 with the Tarot's motors and inertia (built-in simulator) | all flights reached the target, certificate valid throughout |
 | Gazebo x500, PX4 v1.16, ROS 2 Jazzy | the same |
 | Stand-in PX4 over ROS 2 Jazzy and Humble | also with jumps of the time sync, a tracker, a killed and a frozen controller process |
-| Raspberry Pi 4B | `scripts/pi_bench.sh` is ready, **no result yet** |
+| Raspberry Pi 4B, 8 GB (2026-12-28) | `scripts/pi_bench.sh` passed: 10 ms per step (median), 27 ms at most, of 40 ms; 3 flights against the stand-in PX4, no step without a certificate. Without the camera |
 | A vehicle | **not yet** |
 
 Licence: MIT, see [LICENSE](LICENSE); origins of the code: [NOTICE.md](NOTICE.md).
