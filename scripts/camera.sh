@@ -2,6 +2,7 @@
 # The camera, step by step (docs/CAMERA.md).
 #
 # On the Raspberry Pi (from the laptop: ssh -t jay@<Pi> '~/dsrl-rescue/scripts/camera.sh run'):
+#   camera.sh test                       60 pictures: speed, exposure, and one of them in ~/dsrl_camera/first_picture.jpg
 #   camera.sh run [marker:=0.160 ...]    camera and marker finder; Ctrl-C ends it. Every option: ros2/dsrl_rescue_camera/launch/camera.launch.py
 #   camera.sh calibrate                  while `run` is going: calibration with the printed board
 #   camera.sh tape 2.0 [--id 3]          while `run` is going: compare a distance with a tape measure
@@ -18,6 +19,7 @@ ros() {
 }
 DO=${1:-help}; [ $# -gt 0 ] && shift
 case "$DO" in
+  test) ros; exec python3 -m dsrl_rescue_camera.pi_camera ;;
   run) ros; exec ros2 launch dsrl_rescue_camera camera.launch.py "$@" ;;
   calibrate) ros; exec "$(ros2 pkg prefix dsrl_rescue_camera)/lib/dsrl_rescue_camera/calibrate" ;;
   tape) ros; exec "$(ros2 pkg prefix dsrl_rescue_camera)/lib/dsrl_rescue_camera/tape" "$@" ;;
@@ -34,5 +36,5 @@ case "$DO" in
       echo "The laptop does not hear the camera. Is 'camera.sh run' going on the Pi? Are both in the same Wi-Fi (ping $PI)? RViz opens anyway and shows it once it is there."
     fi
     exec "${IN[@]}" -it "$C" bash -c '. /opt/ros/jazzy/setup.bash; exec rviz2 -d /tmp/camera.rviz' ;;
-  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

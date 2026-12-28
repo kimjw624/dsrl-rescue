@@ -1,18 +1,20 @@
 """Finds the markers in the camera's pictures and says where they are.
 
-in   /camera/image_raw            the camera
+in   the Raspberry Pi's camera, read directly (pi_camera.py), or with source:=topic the pictures on /camera/image_raw (drawn ones, a simulator)
 out  /camera/markers              visualization_msgs/MarkerArray, frame "camera" (x forward, y left, z up); namespace "seen": id = marker number,
                                   pose.position = its centre [m]. The other namespaces are drawings for RViz
      /camera/view/compressed      small picture with the markers outlined, for RViz over Wi-Fi
      /camera/board                corners of the calibration board: time, picture width, height, then number, x, y of each corner
-This is the only program that reads the large pictures: every further reader costs the Pi 60 MB/s and loses pictures.
+The full pictures (2 MB) are not published: that would cost the Pi more than finding the markers. The time stamps say when a picture was taken.
 """
+import threading
 import time
 
 import cv2
 import numpy as np
 import rclpy
 from geometry_msgs.msg import Point, TransformStamped
+from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.time import Time
@@ -39,11 +41,20 @@ class Markers(Node):
         self.pub = self.create_publisher(MarkerArray, "/camera/markers", 5)
         self.view = self.create_publisher(CompressedImage, "/camera/view/compressed", 1)
         self.board = self.create_publisher(Float64MultiArray, "/camera/board", 1)
-        self.create_subscription(Image, "/camera/image_raw", self.picture, 1)      # reliable: "best effort" lost a third of the 4 MB pictures
+        P = lambda k, v: self.declare_parameter(k, v).value
+        size, self.pi, self.failed = {"full": (1640, 1232), "half": (820, 616)}[P("size", "full")], None, None
+        if P("source", "pi") == "topic":
+            self.create_subscription(Image, "/camera/image_raw", self.from_topic, 1)   # reliable: "best effort" lost a third of the 4 MB pictures
+        else:
+            from .pi_camera import PiCamera
+            self.pi = PiCamera(size, P("rate", 15.0), P("exposure", 0), P("gain", 4.0))
+            self.get_logger().info(f"camera: {self.pi.format} {size[0]} x {size[1]}")
         self.create_timer(1.0, self.report)
         self.tf, t = StaticTransformBroadcaster(self), TransformStamped()           # only so that RViz knows the frame
         t.header.stamp, t.header.frame_id, t.child_frame_id, t.transform.rotation.w = self.get_clock().now().to_msg(), "camera_mount", "camera", 1.0; self.tf.sendTransform(t)
         self.read_calibration()
+        if self.pi:
+            threading.Thread(target=self.from_camera, daemon=True).start()
 
     def read_calibration(self) -> None:
         try:
@@ -57,24 +68,38 @@ class Markers(Node):
                 self.cam = Camera.nominal()
                 self.get_logger().warning("not calibrated yet: distances from the data sheet's view angle, a few per cent off")
 
-    def picture(self, m: Image) -> None:
+    def from_topic(self, m: Image) -> None:
+        self.picture(to_gray(m.data, m.width, m.height, m.step, m.encoding), m.header.stamp)
+
+    def from_camera(self) -> None:
+        try:
+            while rclpy.ok():
+                g, age = self.pi.newest()
+                if self.n == 0 and not self.pi.whole_view:
+                    self.get_logger().warning("the sensor cuts the edges off: the calibration does not fit this mode", throttle_duration_sec=10.0)
+                self.picture(g, (self.get_clock().now() - Duration(nanoseconds=int(1e9 * age))).to_msg())
+        except Exception as e:  # noqa: BLE001  the node must not go on silently without pictures
+            if rclpy.ok():
+                self.failed = f"{type(e).__name__}: {e}"
+
+    def picture(self, g, stamp) -> None:
         t0 = time.perf_counter()
-        g = to_gray(m.data, m.width, m.height, m.step, m.encoding); cam = self.cam.scaled((m.width, m.height))
+        h, w = g.shape; cam = self.cam.scaled((w, h))
         found = self.finder.corners(g); seen = {}
         for i, c in found.items():
             if i < Board.FIRST:
                 p, e = locate(c, self.size, cam); seen[i] = (ROS(p), e)
-        self.publish(m, seen, g.shape[1] / 2 / cam.K[0, 0])
+        self.publish(stamp, seen, g.shape[1] / 2 / cam.K[0, 0])
         if self.board.get_subscription_count():
-            b = Board.find(g, self.finder, found); t = m.header.stamp.sec + 1e-9 * m.header.stamp.nanosec
-            self.board.publish(Float64MultiArray(data=[t, float(m.width), float(m.height)] + ([] if b is None else np.c_[b].ravel().tolist())))
+            b = Board.find(g, self.finder, found); t = stamp.sec + 1e-9 * stamp.nanosec
+            self.board.publish(Float64MultiArray(data=[t, float(w), float(h)] + ([] if b is None else np.c_[b].ravel().tolist())))
         now = time.time()
         if now - self.t_view > 0.2 and self.view.get_subscription_count():
-            self.t_view = now; self.small(m, g, found, seen)
+            self.t_view = now; self.small(stamp, g, found, seen)
         self.n += 1; self.busy += time.perf_counter() - t0; self.last = seen
-        self.age += (self.get_clock().now() - Time.from_msg(m.header.stamp)).nanoseconds * 1e-9
+        self.age += (self.get_clock().now() - Time.from_msg(stamp)).nanoseconds * 1e-9
 
-    def small(self, m, g, found, seen) -> None:
+    def small(self, stamp, g, found, seen) -> None:
         s = 640 / g.shape[1]; v = cv2.cvtColor(cv2.resize(g, None, fx=s, fy=s, interpolation=cv2.INTER_AREA), cv2.COLOR_GRAY2BGR)
         for i, c in found.items():
             q = np.int32(np.round(c * s)); col = tuple(int(255 * x) for x in COLOUR[i % 6][::-1]) if i in seen else (90, 200, 90)
@@ -83,14 +108,14 @@ class Markers(Node):
                 d = np.linalg.norm(seen[i][0]); at = (int(q[:, 0].min()), max(int(q[:, 1].min()) - 6, 14))
                 for w, k in ((4, (0, 0, 0)), (1, (255, 255, 255))):
                     cv2.putText(v, f"{i}: {d:.2f} m", at, cv2.FONT_HERSHEY_SIMPLEX, 0.6, k, w, cv2.LINE_AA)
-        o = CompressedImage(format="bgr8; jpeg compressed bgr8", data=cv2.imencode(".jpg", v, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()); o.header = m.header; o.header.frame_id = "camera"
+        o = CompressedImage(format="bgr8; jpeg compressed bgr8", data=cv2.imencode(".jpg", v, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()); o.header.stamp, o.header.frame_id = stamp, "camera"
         self.view.publish(o)
 
-    def publish(self, m, seen, half_tan) -> None:
+    def publish(self, stamp, seen, half_tan) -> None:
         out = []
 
         def add(ns, i, kind, scale, colour, life=0.0, **k):
-            a = Marker(ns=ns, id=int(i), type=kind, action=Marker.ADD, color=RGBA(*colour), **k); a.header.stamp, a.header.frame_id = m.header.stamp, "camera"
+            a = Marker(ns=ns, id=int(i), type=kind, action=Marker.ADD, color=RGBA(*colour), **k); a.header.stamp, a.header.frame_id = stamp, "camera"
             a.scale.x, a.scale.y, a.scale.z = (float(s) for s in scale); a.pose.orientation.w = 1.0
             a.lifetime.sec, a.lifetime.nanosec = int(life), int(life % 1 * 1e9); out.append(a); return a
         for i, (p, _) in seen.items():
@@ -108,6 +133,8 @@ class Markers(Node):
         self.pub.publish(MarkerArray(markers=out))
 
     def report(self) -> None:
+        if self.failed:
+            self.get_logger().error(f"the camera stopped: {self.failed}"); raise SystemExit(1)
         self.read_calibration()
         dt = time.time() - self.t_print; self.t_print = time.time()
         if not self.n:
@@ -118,11 +145,16 @@ class Markers(Node):
 
 
 def main() -> None:
-    cv2.setNumThreads(1); rclpy.init(); node = Markers()
+    cv2.setNumThreads(1); rclpy.init(); node = Markers(); code = 0
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except SystemExit as e:
+        code = e.code
+    if node.pi:
+        node.pi.close()
+    raise SystemExit(code)
 
 
 if __name__ == "__main__":

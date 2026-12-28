@@ -8,7 +8,7 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 if not hasattr(cv2, "aruco"):
     pytest.skip("OpenCV without ArUco", allow_module_level=True)
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ros2" / "dsrl_rescue_camera"))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "ros2" / "dsrl_rescue_camera"), str(Path(__file__).resolve().parent)]
 from dsrl_rescue_camera import draw, vision as v  # noqa: E402
 
 TRUE = v.Camera(v.FULL, np.array([[1338.0, 0, 832], [0, 1341.0, 602], [0, 0, 1]]), np.array([0.18, -0.45, 0.001, -0.0015, 0.0]))
@@ -52,3 +52,28 @@ def test_picture_formats():
         assert np.array_equal(v.to_gray(pad(a).tobytes(), 8, 6, a.shape[1] + 4, e), g), e
     with pytest.raises(ValueError):
         v.to_gray(g.tobytes(), 8, 6, 8, "bayer")
+
+
+def test_reading_the_camera():
+    import time
+    from dsrl_rescue_camera.pi_camera import PiCamera
+    from fake_libcamera import Library
+    for formats in (("YUV420", "YUYV"), ("YUYV",)):
+        lib = Library(formats); c = PiCamera((820, 616), 15.0, lib=lib); values = []
+        for k in range(12):
+            g, age = c.newest()
+            assert g.shape == (616, 820) and g.min() == g.max() and 0.015 < age < 0.2     # one picture, none of the padding, its true age
+            values.append(int(g[0, 0]))
+            if k == 5:
+                time.sleep(0.15)                                                          # a slow reader gets the newest, not the oldest
+        assert c.format == formats[0] and values == sorted(set(values)) and c.skipped >= 2 and c.whole_view
+        assert lib.settings == {"FrameDurationLimits": (66666, 66666), "AeEnable": True}; c.close(); c.close()
+    lib = Library(width_cut=1280); c = PiCamera((820, 616), exposure_us=4000, gain=2, lib=lib); c.newest()
+    assert not c.whole_view and lib.settings["ExposureTime"] == 4000 and lib.settings["AeEnable"] is False; c.close()
+    c = PiCamera((820, 616), lib=Library(die_after=2)); c.newest()
+    with pytest.raises(RuntimeError, match="no picture"):
+        for _ in range(4):
+            c.newest(0.3)
+    c.close()
+    with pytest.raises(RuntimeError, match="does not offer"):
+        PiCamera((820, 616), lib=Library(("NV21",)))
