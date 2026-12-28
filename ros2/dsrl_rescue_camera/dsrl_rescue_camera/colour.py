@@ -1,7 +1,7 @@
 """Example: distance of coloured obstacles from their width in the picture. A starting point for a detector without markers (docs/HANDOVER_COLOUR.md).
 
 An upright round pillar of known width W, seen between the directions b1 (left edge) and b2 (right edge), has its axis at (W / 2) / sin((b1 - b2) / 2)
-from the camera, in the direction in the middle. Round, because a square box looks 1.0 to 1.4 times as wide, depending on how it stands.
+from the camera, in the direction in the middle. This example needs a LEVEL camera: leaning 5 degrees or more it misses pillars. Round, because a square box looks 1.0 to 1.4 times as wide, depending on how it stands.
 
 On the Pi: camera.sh colour 0.40 [--hue 170 10]     prints what it finds; every second also ~/dsrl_camera/colour.jpg with the outlines"""
 from __future__ import annotations

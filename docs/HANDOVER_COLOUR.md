@@ -9,7 +9,7 @@ has no depth, so the distance comes from something whose size is known.
 | | markers | colour |
 |---|---|---|
 | known size | printed square, 0.16 to 0.30 m | width (or height) of the obstacle |
-| state | works on the Raspberry Pi with the real camera, calibrated | an example that works on drawn pictures ([`colour.py`](../ros2/dsrl_rescue_camera/dsrl_rescue_camera/colour.py)) |
+| state | works on the Raspberry Pi with the real camera, calibrated | an example that works on drawn pictures **while the camera is level** ([`colour.py`](../ros2/dsrl_rescue_camera/dsrl_rescue_camera/colour.py)) |
 | distances compared with a tape measure | not yet | not yet |
 | connected to the controller | not yet, same connection for both (see below) | not yet |
 
@@ -80,7 +80,8 @@ So the geometry is about as good as with markers. Real light is what these pictu
 4. **Other things of the same colour**: clothes, fire extinguishers, signs, bricks. Point the camera at the whole test site once without the obstacles. A rarer colour may be
    better than red.
 5. **Two pillars that overlap in the picture become one wide one**, which seems nearer. Two colours, or a check of the shape, help.
-6. **The drone leans in flight.** The example takes the width along the picture's rows; leaning 15° sideways makes it 3.5 % too wide. Measure across the pillar's own axis, or turn the picture by the roll angle.
+6. **The drone leans in flight, and the example cannot deal with it.** Leaning 5° sideways it misses most 0.3 m pillars from 3 m on, at 10° it finds none (30 drawn pictures each). Fit a straight line to each edge and take
+   the angle between the two planes through the camera and these lines: that angle does not change when the camera leans.
 7. **Blur makes pillars wider, so they seem nearer** (a 0.3 m pillar at 8 m, 820 x 616: 15 cm on average). That is the safe direction.
 
 ## 4. What the controller needs from any detector
@@ -105,6 +106,7 @@ found nothing ([how](LIMITED_VIEW.md)). From this follow the requirements:
 |---|---|
 | Missed obstacles | the worst mistake: the place then counts as free. Within the range that is promised (planned: 6 m) and inside the view, every obstacle has to be found, or the detector has to say that it cannot tell there |
 | False alarms | a wrong obstacle stays in the map for good and can block the way. Report only what was found in several pictures at the same place |
+| Slow drift of the position | GPS can slide by 1 to 2 m within a flight, so a place in the map gets old. Keep reporting every obstacle in every picture; how old a sighting may be is still open in the controller ([why](LIMITED_VIEW.md#next)) |
 | Error of the distance | known, as a limit that holds for 95 to 99 %. The simulation adds 3 cm + 3 % of the distance to every radius |
 | Which one is it? | markers have numbers, colours do not. The map has to match by position (nearest known obstacle within about 0.5 m, otherwise a new one), so pillars should stand at least 1.5 m apart |
 | Speed | at least 5 pictures/s. The simulation assumes 8 pictures/s, used 0.15 s after they were taken |

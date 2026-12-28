@@ -20,6 +20,9 @@ Everywhere else there may be an obstacle, up to 0.3 m in radius.
 **What this gives:** no contact with any fixed obstacle, seen or not, **if** the detector finds every obstacle that is wholly in view within 6 m, the
 positions are right to within 3 cm + 3 % of the distance, no obstacle is wider than 0.6 m, and none stands within 2.5 m of the start.
 
+**Open: slow drift of the position (GPS).** The map takes old sightings as good as new ones, so it is wrong once the position estimate slides away. Learned policy, 100 missions each among scattered
+pillars of 0.3 m, estimate sliding steadily: 0 contacts with 0 and with 0.9 m per 30 s, **4 contacts with 2.2 m per 30 s, all while the certificate was valid**. With a single pillar 1 contact in 100 at 0.9 m per 30 s.
+
 Two things make it fly rather than wait:
 
 - **It looks around before it starts**, 30° to both sides (about 5 s, not included in the times below).
@@ -59,10 +62,11 @@ python3 scripts/limited_view.py --batches 200 --views all now look --out ~/limit
 
 ## Next
 
-1. The large run above, with wind.
-2. The six late missions among dense obstacles; training the task policy with this view.
-3. Marker positions into the controller: place of the camera on the drone, attitude at the time of the picture, map onboard.
-4. PX4 simulation, check on the Pi with the camera, vehicle.
+1. Drift of the position: old sightings have to count less, and places seen long ago have to become unseen again.
+2. The large run above, with wind.
+3. The six late missions among dense obstacles; training the task policy with this view.
+4. Marker positions into the controller: place of the camera on the drone, attitude at the time of the picture, map onboard.
+5. PX4 simulation, check on the Pi with the camera, vehicle.
 
 ## Why fixed obstacles only
 
