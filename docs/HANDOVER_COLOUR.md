@@ -20,6 +20,7 @@ git clone https://github.com/kimjw624/dsrl-rescue.git
 cd dsrl-rescue
 git switch limited-view
 git switch -c colour-detector
+python3 -m venv .venv && . .venv/bin/activate
 pip install numpy scipy numba pyyaml opencv-python pytest
 python3 -m pytest -q tests/test_camera.py
 ```
