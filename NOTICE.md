@@ -10,8 +10,9 @@
 | `dsrl_rescue/data/hover_tarot650/`, `dsrl_rescue/data/task_tarot650/` | trained here | new |
 | `training/phase1_jax/` | PS2-RL | unchanged subset; `train.sh` and `tarot650.json` are from here |
 
-PS2-RL is Copyright (c) 2026 Azizan Lab, Massachusetts Institute of Technology, MIT licence. dual_stage_rl has no licence
-file; the `package.xml` of its bridge says MIT. Check with its authors before making this repository public.
+PS2-RL is Copyright (c) 2026 Azizan Lab, Massachusetts Institute of Technology, MIT licence. The first version of the
+bridge in dual_stage_rl, with the frame conversion and the thrust calibration used here, is by its owner, saluv1. That repository has no
+licence file; the `package.xml` of its bridge says MIT.
 
 The left-out parts of the original repositories (landing, slow track, STRIKE filter, the BCBF-QP, their studies and
 documents) are not needed here. Right after the split, before the changes below, this controller sent bit-for-bit the

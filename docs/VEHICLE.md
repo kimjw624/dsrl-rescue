@@ -13,9 +13,7 @@ source /opt/ros/$ROS_DISTRO/setup.bash
 install/setup.sh --ws ~/ros2_px4_ws --px4 1.17
 ```
 
-Later `git pull` in `~/dsrl-rescue` is enough; run `install/setup.sh` again only when a file was added to the ROS package. While the
-repository is private, a shared flight computer gets a read-only deploy key of this one repository instead of somebody's
-GitHub login (GitHub: Settings, Deploy keys).
+Later `git pull` in `~/dsrl-rescue` is enough; run `install/setup.sh` again only when a file was added to the ROS package.
 
 Works on x86_64 and aarch64 with Python 3.10 or newer (Ubuntu 22.04 with Humble, 24.04 with Jazzy, so also a Jetson).
 Next to PS2-RL and `ps2rl_px4_bridge` in the same workspace it causes no conflict: all names are different.
