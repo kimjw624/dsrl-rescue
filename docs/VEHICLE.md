@@ -85,6 +85,12 @@ its own hover policy: [training](../training/README.md).
 
 Also: a mode switch to Position and a kill switch on the remote, both tried on the ground.
 
+**Check the level first.** Stand the vehicle on a flat floor, check its top plate with a spirit level, and read roll and pitch in
+QGroundControl: both should be within 1° of zero. If not, run *Vehicle Setup > Sensors > Level Horizon* and read them again, then
+hover once in Position mode. The controller takes a wrong level for a steady sideways push, about 0.17 m/s² per degree, and the
+estimate of the push stops at 1.5 m/s². On our Tarot 650 PX4 read about 2.7° of roll and 3.6° of pitch on the ground (October to
+December 2026, whatever way the nose pointed), from a stored offset `SENS_BOARD_Y_OFF` of -4.2°: about half of the room for wind.
+
 ## 5. Start
 
 ```bash

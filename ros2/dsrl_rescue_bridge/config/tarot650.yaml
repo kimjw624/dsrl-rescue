@@ -32,7 +32,7 @@
     # ---- flight: gates for GPS outdoors
     start_pos_tol: 0.4
     start_speed_tol: 0.4
-    start_tilt_tol_deg: 10.0                      # it leans 4 to 8 deg to hover (12 flights, October and November 2026)
+    start_tilt_tol_deg: 10.0                      # it leaned 4 to 8 deg to hover (15 flights, October to December 2026); see the level check in docs/VEHICLE.md
     settle_time: 2.0
     policy_timeout: 40.0
     max_speed: 2.0
