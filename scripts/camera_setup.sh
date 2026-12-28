@@ -36,6 +36,9 @@ say "2. software"
 NEED=()
 ros2 pkg prefix camera_ros > /dev/null 2>&1 || NEED+=("ros-$ROS_DISTRO-camera-ros")
 python3 -c 'import cv2; cv2.aruco' 2> /dev/null || NEED+=(python3-opencv)
+for M in visualization_msgs:visualization-msgs tf2_ros:tf2-ros-py sensor_msgs:sensor-msgs; do      # a small ROS installation may lack them
+  python3 -c "import ${M%%:*}" 2> /dev/null || NEED+=("ros-$ROS_DISTRO-${M##*:}")
+done
 if [ ${#NEED[@]} -gt 0 ]; then
   echo "installing ${NEED[*]}"; $SUDO apt-get update -qq && $SUDO apt-get install -y -qq "${NEED[@]}" > /dev/null || stop "apt could not install ${NEED[*]}"
 fi
@@ -58,18 +61,28 @@ set +u; . "$WS/install/setup.bash"; set -u
 ros2 pkg prefix dsrl_rescue_camera > /dev/null 2>&1 || stop "the build failed: is $ROOT linked into $WS/src? (install/setup.sh --ws $WS)"
 
 say "5. pictures"
-try() {                                                       # 9 s with this picture format; prints the last speed
-  local c="ros2 launch dsrl_rescue_camera camera.launch.py format:=$1"
-  if [ -n "$NEWGROUP" ]; then timeout -s INT -k 5 12 sg video -c "$c"; else timeout -s INT -k 5 12 $c; fi > "$OUT/try_$1.log" 2>&1
-  grep -o '[0-9.]* pictures/s, *[0-9]* ms each' "$OUT/try_$1.log" | tail -1
+python3 -c 'import dsrl_rescue_camera.markers_node' || stop "the marker finder does not start (the message above says why)"
+clean() { sed 's/\x1b\[[0-9;]*m//g' "$1" | cut -c1-240; }
+try() {                                                       # waits for the first speed report with this picture format, 45 s at most
+  local L="$OUT/try_$1.log" c="ros2 launch dsrl_rescue_camera camera.launch.py format:=$1" n=0 p
+  [ -z "$NEWGROUP" ] || c="sg video -c '$c'"
+  setsid bash -c "exec $c" > "$L" 2>&1 & p=$!
+  while [ $n -lt 45 ] && ! grep -q 'pictures/s,' "$L"; do
+    kill -0 $p 2> /dev/null || break
+    grep -q '\[camera_node-1\]: process has died' "$L" && break
+    sleep 1; n=$((n + 1))
+  done
+  grep -q 'pictures/s,' "$L" && sleep 3
+  kill -INT -- -$p 2> /dev/null; for _ in 1 2 3 4 5 6; do kill -0 -- -$p 2> /dev/null || break; sleep 0.5; done; kill -KILL -- -$p 2> /dev/null; wait $p 2> /dev/null
+  grep -o '[0-9.]* pictures/s, *[0-9]* ms each' "$L" | tail -1
 }
 export ROS_DOMAIN_ID=${CAMERA_TEST_DOMAIN:-78} ROS_LOCALHOST_ONLY=1
 for F in YUYV BGR888 XRGB8888; do
-  R=$(try $F)
+  echo "trying $F ..."; R=$(try $F)
   if [ -n "$R" ]; then
     echo "$F: $R"; echo "$F" > "$OUT/format"
     printf '\nPASS: the camera works. %s\n' "$([ -n "$NEWGROUP" ] && echo 'Log out and in once (or reboot) before you use it.')"; sleep 0.3; exit 0
   fi
-  echo "$F: no pictures"; grep -E 'what\(\)|ERROR|denied' "$OUT/try_$F.log" | grep -v 'process has died' | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-220 | sort -u | head -4 | sed 's/^/    /'
+  echo "$F: no pictures. The last lines of its log:"; clean "$OUT/try_$F.log" | grep -vE 'log files can be|logging verbosity|LOCALHOST_ONLY|localhost_only' | tail -12 | sed 's/^/    /'
 done
 stop "the camera answers but gives no pictures. Send ~/dsrl_camera/setup.log and the try_*.log files next to it."
