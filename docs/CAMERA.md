@@ -48,6 +48,7 @@ Without a camera: `camera.sh run fake:=true` draws three markers at 2.00 m, 3.00
 | You see | Do |
 |---|---|
 | `no camera v2` | Pi off, seat the cable again at both ends, socket CAMERA (not DISPLAY). Certainly right? `camera_setup.sh --overlay`, then reboot |
+| RViz does not open (`failed to load driver: iris`) | update: `camera.sh view` now draws without the graphics card. `SOFTWARE_GL=0` switches that off |
 | RViz stays empty | is step 3 running? same Wi-Fi? Some networks block traffic between their devices: use a phone hotspot or a cable |
 | the picture is upside down | turn the camera; the cable leaves it at the bottom |
 | `no camera library`, or its build failed | read the lines it prints; the whole log is `~/.local/share/dsrl_libcamera.build.log` |

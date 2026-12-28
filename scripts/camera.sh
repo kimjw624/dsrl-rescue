@@ -31,7 +31,7 @@ case "$DO" in
     [ "$(docker inspect -f '{{.State.Running}}' "$C")" = true ] || docker start "$C" > /dev/null || exit 1
     xhost +local: > /dev/null 2>&1 || true
     docker cp -q "$ROOT/ros2/dsrl_rescue_camera/config/camera.rviz" "$C:/tmp/camera.rviz" || exit 1
-    IN=(docker exec -e "DISPLAY=${DISPLAY:-:0}" -e "ROS_DOMAIN_ID=$ROS_DOMAIN_ID" -e "ROS_STATIC_PEERS=$PI")
+    IN=(docker exec -e "DISPLAY=${DISPLAY:-:0}" -e "ROS_DOMAIN_ID=$ROS_DOMAIN_ID" -e "ROS_STATIC_PEERS=$PI" -e "LIBGL_ALWAYS_SOFTWARE=${SOFTWARE_GL:-1}")   # the container often has no access to the Intel graphics; this view needs little
     if ! "${IN[@]}" "$C" bash -c '. /opt/ros/jazzy/setup.bash; ros2 topic list --no-daemon --spin-time 5' 2> /dev/null | grep -q '^/camera/markers$'; then
       echo "The laptop does not hear the camera. Is 'camera.sh run' going on the Pi? Are both in the same Wi-Fi (ping $PI)? RViz opens anyway and shows it once it is there."
     fi
