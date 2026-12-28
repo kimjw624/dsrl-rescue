@@ -8,10 +8,14 @@ computer or vehicle: the same steps, with a copy of that YAML.
 ## 1. Install on the flight computer
 
 ```bash
-cd ~ && unzip dsrl-rescue.zip && cd dsrl-rescue          # or git clone
+cd ~ && git clone https://github.com/kimjw624/dsrl-rescue.git && cd dsrl-rescue
 source /opt/ros/$ROS_DISTRO/setup.bash
 install/setup.sh --ws ~/ros2_px4_ws --px4 1.17
 ```
+
+Later `git pull` in `~/dsrl-rescue` is enough; run `install/setup.sh` again only when a file was added to the ROS package. While the
+repository is private, a shared flight computer gets a read-only deploy key of this one repository instead of somebody's
+GitHub login (GitHub: Settings, Deploy keys).
 
 Works on x86_64 and aarch64 with Python 3.10 or newer (Ubuntu 22.04 with Humble, 24.04 with Jazzy, so also a Jetson).
 Next to PS2-RL and `ps2rl_px4_bridge` in the same workspace it causes no conflict: all names are different.

@@ -8,3 +8,8 @@ __pycache__/
 /runs/
 training/phase1_jax/runs/
 .DS_Store
+/eval*/
+/dsrl_pi_bench_*
+*.ulg
+*.tar.gz
+*.zip

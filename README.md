@@ -19,6 +19,7 @@ and what it brings: [docs/TUNING.md](docs/TUNING.md).
 Ubuntu, Python 3.10 or newer, x86_64 or aarch64.
 
 ```bash
+git clone https://github.com/kimjw624/dsrl-rescue.git && cd dsrl-rescue
 install/setup.sh                                    # Python packages, then one mission offline
 python3 scripts/check.py                            # the guarantees, each against an independent computation (1 to 3 min)
 python3 scripts/rehearse.py --config sitl_x500 --out /tmp/r1 && python3 scripts/plot_flight.py /tmp/r1
@@ -38,7 +39,7 @@ python3 scripts/rehearse.py --config sitl_x500 --out /tmp/r1 && python3 scripts/
 | `dsrl_rescue/` | the filter: `config` settings, `delay` queue + observer + predictor, `tube`, `kernel` compiled certificate, `filter` decision and stored plan, `model` vehicle + hover set + learned hover policy, `nominal` task policy, `sim` and `env` closed-loop simulation |
 | `dsrl_rescue/deploy/` | around it, without ROS: `settings` of a flight, `runtime` the controller, `worker` the same in its own process, `flight` the flight logic, `frames`, `thrust`, `vehicle_sim` a stand-in vehicle |
 | `ros2/dsrl_rescue_bridge/` | the ROS 2 node, launch files, one YAML per vehicle, `fake_px4` and `fake_tracker` for tests, thrust calibration |
-| `scripts/` | `rehearse` a mission offline, `check`, `timing` on this computer, `calibrate` from a flight, `phase3` from PX4 logs ([guide](docs/PHASE3.md)), `plot_flight`, `sitl.sh`, `evaluate` the filter or a trained policy over thousands of missions ([guide](docs/EVALUATION.md)), `study` its small predecessor |
+| `scripts/` | `rehearse` a mission offline, `check`, `timing` on this computer, `pi_bench.sh` for the flight computer, `calibrate` from a flight, `phase3` from PX4 logs ([guide](docs/PHASE3.md)), `plot_flight`, `sitl.sh`, `evaluate` the filter or a trained policy over thousands of missions ([guide](docs/EVALUATION.md)), `study` its small predecessor |
 | `tests/` | `python3 -m pytest` (2 min) |
 | `training/` | Phase I (hover policy) and Phase II (learned residual on the nominal controller), JAX. Not needed to fly |
 
@@ -67,18 +68,17 @@ Not covered: air drag is not in the model. It is seen as a push and followed by 
 
 ## Tested so far
 
-The flights in PX4 SITL and the 3,328-mission study were made **before the tuning**. The tuned settings have flown in the
-closed-loop simulation and the offline rehearsals only: start with SITL again.
+Version `full-view-v1`, with the settings of the Tarot 650 (`config/tarot650.yaml`) and the learned task policy `task_tarot650`. The
+filter is told where every tree and moving obstacle is; the version for a camera's limited view is on the branch `limited-view`.
 
 | | |
 |---|---|
-| Gazebo x500, PX4 v1.16.2, ROS 2 Jazzy | 7 missions, all reached the target, certificate valid throughout, 0.41 m or more to every obstacle, up to 2 m/s |
-| PX4 v1.17.0's built-in simulator, Jazzy | 9 missions, all reached the target; certificate valid 99 to 100 % of the time; 0.21 m or more to the trees, 0.16 m to the moving obstacle (in a flight with `lost` steps) |
+| Closed-loop simulation, 10,000 random missions per controller (2026-12-27) | learned policy: 9,998 reached the target, 2 contacts, 17.6 s on average; straight controller: 9,958, 10 contacts, 20.2 s. No contact while a certificate was valid in 36,000 flights ([table](docs/EVALUATION.md#the-trained-policy-on-the-tarot)) |
+| The same with two pursuers, 2,000 missions each | contacts: 17 with the learned policy, 210 with the straight controller, all after the certificate had expired |
+| PX4 v1.16 and v1.17 with the Tarot's motors and inertia (built-in simulator) | all flights reached the target, certificate valid throughout |
+| Gazebo x500, PX4 v1.16, ROS 2 Jazzy | the same |
 | Stand-in PX4 over ROS 2 Jazzy and Humble | also with jumps of the time sync, a tracker, a killed and a frozen controller process |
-| Closed-loop study, 3,328 random missions | no contact while a certificate was valid, none with a tree, 39 with pairs of pursuers after it had expired (1 in 10 such missions) |
-| Raspberry Pi 4B, any aarch64 computer | **not yet**. Estimate for the Pi with 9 candidates: 14 ms per step of 40 |
+| Raspberry Pi 4B | `scripts/pi_bench.sh` is ready, **no result yet** |
 | A vehicle | **not yet** |
-
-(Distances are what remains beyond the drone's own circle.)
 
 Licence: MIT, see [LICENSE](LICENSE); origins of the code: [NOTICE.md](NOTICE.md).
